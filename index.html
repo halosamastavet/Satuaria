@@ -639,10 +639,7 @@
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
 <div id="print-sheet"></div>
-
-sbUrl: localStorage.getItem('samasta_sb_url') || 'https://izmneutrmbesdpaieqer.supabase.co',
-sbKey: localStorage.getItem('samasta_sb_key') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6bW5ldXRybWJlc2RwYWllcWVyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjQ1MzEsImV4cCI6MjExMjkwMDUzMX0.uo_wgm9Y98RCCluc4Q17goiVE6yw5swVVn5Md3QAJ_Q',
-
+    
 <script>
 (() => {
     'use strict';
@@ -790,8 +787,8 @@ sbKey: localStorage.getItem('samasta_sb_key') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6Ik
         batchSel: {},
         batchCat: 'Semua',
         batchQ: '',
-        sbUrl: localStorage.getItem('samasta_sb_url') || '',
-        sbKey: localStorage.getItem('samasta_sb_key') || '',
+        sbUrl: localStorage.getItem('samasta_sb_url') || 'https://izmneutrmbesdpaieqer.supabase.co',
+        sbKey: localStorage.getItem('samasta_sb_key') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6bW5ldXRybWJlc2RwYWllcWVyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczMjQ1MzEsImV4cCI6MjExMjkwMDUzMX0.uo_wgm9Y98RCCluc4Q17goiVE6yw5swVVn5Md3QAJ_Q',
         sbClient: null,
         sbChannel: null,
         sbStatus: 'local', // 'local' | 'connecting' | 'live' | 'error'
@@ -2547,7 +2544,11 @@ sbKey: localStorage.getItem('samasta_sb_key') || 'eyJhbGciOiJIUzI1NiIsInR5cCI6Ik
         setInterval(() => { const el = document.getElementById('live-clock'); if (el) el.textContent = `${today()} ${nowTime()}`; }, 15000);
         applyTheme(localStorage.getItem(THEME_KEY) || 'light');
         renderShell();
-        setTimeout(() => { initSupabase(false); }, 350);
+        if (document.readyState === 'complete') {
+            initSupabase(false);
+        } else {
+            window.addEventListener('load', () => { initSupabase(false); }, { once: true });
+        }
     } catch (err) {
         console.error('Satuaria boot error:', err);
         const ws = document.getElementById('workspace');
