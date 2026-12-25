@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
     <style>
         /* =====================================================================
            SAMASTA VET OFFICIAL DESIGN TOKENS (LIGHT & DARK MODE)
@@ -308,26 +308,15 @@
         .rail-item.active .rail-badge { background: var(--teal); color: #fff; }
         .rail-badge.orange { background: var(--orange); color: #fff; }
         .rail-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
-
-        .cloud-badge {
-            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-            padding: 5px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 700;
+        .sync-pill {
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+            padding: 6px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 700;
             border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
-            cursor: pointer; transition: all 0.16s var(--ease);
+            cursor: pointer; transition: all 0.2s var(--ease);
         }
-        .cloud-badge.online { background: var(--lime-soft); border-color: rgba(150,205,78,0.45); color: var(--lime-dark); }
-        [data-theme="dark"] .cloud-badge.online { color: var(--lime); }
-        .cloud-badge.syncing { background: var(--teal-soft); border-color: var(--teal-border); color: var(--teal-dark); }
-        [data-theme="dark"] .cloud-badge.syncing { color: var(--teal); }
-        .cloud-badge.error { background: var(--danger-soft); border-color: rgba(225,29,72,0.35); color: var(--danger); }
-        .cloud-dot {
-            width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
-            background: var(--text-3);
-        }
-        .cloud-badge.online .cloud-dot { background: var(--lime-dark); animation: pulseDot 1.8s ease-in-out infinite; }
-        [data-theme="dark"] .cloud-badge.online .cloud-dot { background: var(--lime); }
-        .cloud-badge.syncing .cloud-dot { background: var(--teal); animation: pulseDot 0.9s ease-in-out infinite; }
-        .cloud-badge.error .cloud-dot { background: var(--danger); }
+        .sync-pill.live { background: var(--lime-soft); border-color: rgba(113,170,44,0.38); color: var(--lime-dark); }
+        [data-theme="dark"] .sync-pill.live { color: var(--lime); }
+        .sync-pill.err { background: var(--danger-soft); border-color: rgba(225,29,72,0.35); color: var(--danger); }
 
         .content-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -602,11 +591,7 @@
                 <div id="m-logo"></div>
             </button>
             <div style="display:flex; align-items:center; gap:6px;">
-                <button type="button" id="m-cloud-btn" class="cloud-badge" onclick="go('manajemen','data')" title="Status Cloud" style="padding:5px 8px;">
-                    <span class="cloud-dot"></span>
-                    <span id="m-cloud-lbl">Lokal</span>
-                </button>
-                <select id="m-branch" style="width:auto; min-height:36px; margin:0; padding:4px 8px; font-size:12px; font-weight:700; max-width:118px; border-radius:99px;" onchange="switchBranch(this.value)"></select>
+                <select id="m-branch" style="width:auto; min-height:36px; margin:0; padding:4px 8px; font-size:12px; font-weight:700; max-width:128px; border-radius:99px;" onchange="switchBranch(this.value)"></select>
                 <button type="button" class="btn btn-icon btn-sm" onclick="openSpotlight()" aria-label="Cari Cepat">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 </button>
@@ -659,93 +644,8 @@
 (() => {
     'use strict';
 
-    /* =========================================================================
-       KONFIGURASI SUPABASE (OPSIONAL — KOSONGKAN UNTUK MODE LOKAL / MANUAL)
-       Jika diisi, semua perangkat otomatis terhubung ke database Cloud yang sama.
-       Jika kosong, aplikasi akan memeriksa localStorage ('samasta_sb_url' & 'samasta_sb_key').
-       ========================================================================= */
-    const SUPABASE_CONFIG = {
-        url: '',
-        anonKey: ''
-    };
-
     const DB_KEY = 'satuaria_samasta_v2';
     const THEME_KEY = 'satuaria_samasta_theme';
-
-    const META_SQL = `create table if not exists satuaria_meta (
-  key text primary key,
-  value jsonb not null,
-  updated_at timestamptz default now()
-);
-alter table satuaria_meta enable row level security;
-drop policy if exists "Allow all satuaria_meta" on satuaria_meta;
-create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) with check (true);`;
-
-    /* =========================================================================
-       UUID & CHECK-CONSTRAINT MAPPERS
-       ========================================================================= */
-    function genUUID() {
-        try {
-            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-                return crypto.randomUUID();
-            }
-        } catch {}
-        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-            const r = (Math.random() * 16) | 0;
-            return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
-        });
-    }
-    const isUUID = (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
-    const fkUUID = (s) => isUUID(s) ? s : null;
-
-    const CAT_UI_TO_DB = {
-        'Jasa Medis': 'jasa',
-        'Obat & Alkes': 'obat',
-        'Vaksin': 'vaksin',
-        'Lab & Bedah': 'lab',
-        'Rawat Inap': 'ranap',
-        'Pet Hotel': 'hotel',
-        'Grooming': 'grooming',
-        'Petshop & Pakan': 'retail',
-        'Transport': 'jasa'
-    };
-    const CAT_DB_TO_UI = {
-        jasa: 'Jasa Medis',
-        obat: 'Obat & Alkes',
-        vaksin: 'Vaksin',
-        lab: 'Lab & Bedah',
-        bedah: 'Lab & Bedah',
-        ranap: 'Rawat Inap',
-        hotel: 'Pet Hotel',
-        grooming: 'Grooming',
-        retail: 'Petshop & Pakan'
-    };
-    const DISC_UI_TO_DB = (t) => t === 'pct' ? 'percent' : 'nominal';
-    const DISC_DB_TO_UI = (t) => t === 'percent' ? 'pct' : 'rp';
-
-    const TRIAGE_UI_TO_DB = { 'Normal': 'normal', 'Urgent': 'urgent', 'Emergency IGD': 'emergency' };
-    const TRIAGE_DB_TO_UI = { normal: 'Normal', urgent: 'Urgent', emergency: 'Emergency IGD' };
-
-    const DEST_UI_TO_DB = {
-        'Poli Medis SOAP': 'poli',
-        'Rawat Inap Medis': 'ranap',
-        'Pet Hotel': 'hotel',
-        'Grooming': 'grooming',
-        'Kasir / Retail': 'kasir'
-    };
-    const DEST_DB_TO_UI = {
-        poli: 'Poli Medis SOAP',
-        ranap: 'Rawat Inap Medis',
-        hotel: 'Pet Hotel',
-        grooming: 'Grooming',
-        kasir: 'Kasir / Retail'
-    };
-
-    const QSTAT_UI_TO_DB = { 'Menunggu': 'waiting', 'Diperiksa': 'in_progress', 'Selesai': 'done', 'Batal': 'cancelled' };
-    const QSTAT_DB_TO_UI = { waiting: 'Menunggu', in_progress: 'Diperiksa', done: 'Selesai', cancelled: 'Batal' };
-
-    const INVSTAT_UI_TO_DB = { 'Belum Lunas': 'unpaid', 'Sebagian/DP': 'partial', 'Lunas': 'paid', 'Batal': 'void' };
-    const INVSTAT_DB_TO_UI = { unpaid: 'Belum Lunas', partial: 'Sebagian/DP', paid: 'Lunas', void: 'Batal' };
 
     /* =========================================================================
        BUILT-IN SAMASTA VET OFFICIAL VECTOR LOGO (4 OVERLAPPING CIRCLES + ANIMALS)
@@ -797,7 +697,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
     }
 
     /* =========================================================================
-       INLINE SVG ICONS (ALL 20 PRESERVED)
+       INLINE SVG ICONS
        ========================================================================= */
     const I = {
         home: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -839,8 +739,8 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             setupDismissed: false,
             branches: [],
             activeBranchId: '',
-            promoPresets: [],
-            rooms: [],
+            promoPresets: [],     // { id, name, type:'pct'|'rp', value, note, active:true }
+            rooms: [],            // { id, zoneType:'ranap'|'hotel', zone, code, rate, status:'Tersedia'|'Terisi'|'Perlu Disinfeksi' }
             staff: [],
             attendances: [],
             owners: [],
@@ -887,8 +787,13 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         batchSel: {},
         batchCat: 'Semua',
         batchQ: '',
-        sbUrl: SUPABASE_CONFIG.url || localStorage.getItem('samasta_sb_url') || '',
-        sbKey: SUPABASE_CONFIG.anonKey || localStorage.getItem('samasta_sb_key') || '',
+        sbUrl: localStorage.getItem('samasta_sb_url') || '',
+        sbKey: localStorage.getItem('samasta_sb_key') || '',
+        sbClient: null,
+        sbChannel: null,
+        sbStatus: 'local', // 'local' | 'connecting' | 'live' | 'error'
+        sbLastError: '',
+        sbSyncTimer: null,
         save() {
             try { localStorage.setItem(DB_KEY, JSON.stringify(this.db)); }
             catch { toast('Penyimpanan penuh. Unduh Backup JSON di menu Manajemen.', 'danger'); }
@@ -903,697 +808,321 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
     };
 
     /* =========================================================================
-       SUPABASE CLOUD CLIENT, RELATIONAL SYNC, STORAGE & REALTIME ENGINE
+       SUPABASE CLOUD CONNECTOR (13 TABEL RELASIONAL + STORAGE + REALTIME)
        ========================================================================= */
-    const SB = {
-        client: null,
-        channel: null,
-        status: 'offline', // 'offline' | 'online' | 'syncing' | 'error'
-        lastError: '',
-        metaMissing: false,
-        lastSync: '',
-        _rtTimer: null,
-        _metaTimer: null,
-        _deferredRender: false,
+    const SUPABASE_CONFIG = {
+        get url() { return (localStorage.getItem('samasta_sb_url') || S.sbUrl || '').trim(); },
+        get anonKey() { return (localStorage.getItem('samasta_sb_key') || S.sbKey || '').trim(); },
+        bucket: 'clinic-media'
+    };
 
-        getConfig() {
-            const url = (SUPABASE_CONFIG.url || localStorage.getItem('samasta_sb_url') || '').trim().replace(/\/+$/, '');
-            const key = (SUPABASE_CONFIG.anonKey || localStorage.getItem('samasta_sb_key') || '').trim();
-            return { url, key };
-        },
+    function isValidSbConfig(url, key) {
+        if (!url || !key) return false;
+        if (!/^https?:\/\/.+/i.test(url)) return false;
+        if (url.includes('xxxx') || key.includes('YOUR_ANON')) return false;
+        return key.length > 20;
+    }
 
-        isReady() {
-            return Boolean(this.client && this.status !== 'offline');
-        },
+    function setSbStatus(status, errMsg = '') {
+        S.sbStatus = status;
+        S.sbLastError = errMsg || '';
+        const pills = document.querySelectorAll('.js-sync-pill');
+        pills.forEach(p => {
+            p.className = 'sync-pill js-sync-pill' + (status === 'live' ? ' live' : status === 'error' ? ' err' : '');
+            if (status === 'live') p.innerHTML = '<span class="pulse-dot"></span><span>Cloud Live</span>';
+            else if (status === 'connecting') p.innerHTML = '<span>Menghubungkan...</span>';
+            else if (status === 'error') p.innerHTML = '<span>Cloud Error</span>';
+            else p.innerHTML = '<span>Mode Lokal</span>';
+        });
+    }
 
-        setStatus(st, err = '') {
-            this.status = st;
-            this.lastError = err;
-            this.updateBadgeUI();
-        },
-
-        updateBadgeUI() {
-            const map = {
-                offline: { cls: '', lbl: 'Mode Lokal', mLbl: 'Lokal' },
-                online: { cls: 'online', lbl: 'Cloud Aktif', mLbl: 'Cloud' },
-                syncing: { cls: 'syncing', lbl: 'Menyinkronkan...', mLbl: 'Sync...' },
-                error: { cls: 'error', lbl: 'Error Cloud', mLbl: 'Error' }
-            };
-            const info = map[this.status] || map.offline;
-            const dBtn = document.getElementById('d-cloud-btn');
-            const dLbl = document.getElementById('d-cloud-lbl');
-            if (dBtn && dLbl) {
-                dBtn.className = `cloud-badge ${info.cls}`;
-                dLbl.textContent = info.lbl;
+    async function initSupabase(showToast = false) {
+        const url = SUPABASE_CONFIG.url;
+        const key = SUPABASE_CONFIG.anonKey;
+        S.sbUrl = url; S.sbKey = key;
+        if (!isValidSbConfig(url, key)) {
+            S.sbClient = null;
+            setSbStatus('local', '');
+            return false;
+        }
+        if (typeof window.supabase === 'undefined' || !window.supabase?.createClient) {
+            setSbStatus('error', 'Library Supabase JS belum dimuat (offline?). Tetap berjalan di Mode Lokal.');
+            if (showToast) toast('Mode Lokal aktif: CDN Supabase belum termuat.', 'warn');
+            return false;
+        }
+        try {
+            setSbStatus('connecting');
+            if (S.sbChannel && S.sbClient) {
+                try { await S.sbClient.removeChannel(S.sbChannel); } catch {}
+                S.sbChannel = null;
             }
-            const mBtn = document.getElementById('m-cloud-btn');
-            const mLbl = document.getElementById('m-cloud-lbl');
-            if (mBtn && mLbl) {
-                mBtn.className = `cloud-badge ${info.cls}`;
-                mLbl.textContent = info.mLbl;
-            }
-        },
+            S.sbClient = window.supabase.createClient(url, key);
+            const { error } = await S.sbClient.from('branches').select('id').limit(1);
+            if (error) throw error;
+            setSbStatus('live', '');
+            subscribeRealtime();
+            if (showToast) toast('Terhubung ke Supabase Cloud Live!');
+            return true;
+        } catch (err) {
+            S.sbClient = null;
+            const msg = err?.message || 'Gagal terhubung ke Supabase';
+            setSbStatus('error', msg);
+            if (showToast) toast(`Cloud gagal: ${msg}`, 'danger');
+            return false;
+        }
+    }
 
-        async init(autoPull = true) {
-            const { url, key } = this.getConfig();
-            S.sbUrl = url;
-            S.sbKey = key;
-            if (!url || !key || typeof window.supabase === 'undefined') {
-                this.client = null;
-                this.setStatus('offline');
-                return false;
-            }
-            try {
-                this.setStatus('syncing');
-                this.client = window.supabase.createClient(url, key, {
-                    realtime: { params: { eventsPerSecond: 5 } }
+    function subscribeRealtime() {
+        if (!S.sbClient) return;
+        try {
+            const tables = ['visits', 'stays', 'invoices', 'catalog_items'];
+            let ch = S.sbClient.channel('satuaria-live');
+            tables.forEach(tbl => {
+                ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: tbl }, () => {
+                    clearTimeout(S.sbSyncTimer);
+                    S.sbSyncTimer = setTimeout(() => {
+                        if (S.sbStatus === 'live') pullFromSupabase(false);
+                    }, 900);
                 });
-                const { error } = await this.client.from('branches').select('id').limit(1);
-                if (error) {
-                    this.setStatus('error', error.message);
-                    return false;
-                }
-                this.setStatus('online');
-                this.subscribeRealtime();
-                if (autoPull) await this.pullAll(true);
-                return true;
-            } catch (e) {
-                this.setStatus('error', e?.message || 'Gagal konek Supabase');
-                return false;
-            }
-        },
+            });
+            S.sbChannel = ch.subscribe();
+        } catch (e) {
+            console.warn('Realtime init skipped:', e);
+        }
+    }
 
-        subscribeRealtime() {
-            if (!this.client) return;
-            try {
-                if (this.channel) this.client.removeChannel(this.channel);
-                const tables = ['visits', 'stays', 'invoices', 'catalog_items', 'owners', 'pets', 'deposit_ledger', 'cashbook', 'branches', 'promo_presets', 'medical_records', 'shift_closures'];
-                let ch = this.client.channel('satuaria-live');
-                tables.forEach(tbl => {
-                    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: tbl }, () => this.schedulePull());
-                });
-                if (!this.metaMissing) {
-                    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'satuaria_meta' }, () => this.schedulePull());
-                }
-                this.channel = ch.subscribe();
-            } catch {}
-        },
+    async function uploadToStorage(dataUrl, folder = 'general') {
+        if (!dataUrl || !S.sbClient || S.sbStatus !== 'live' || !dataUrl.startsWith('data:')) return dataUrl || '';
+        try {
+            const arr = dataUrl.split(',');
+            const mimeMatch = arr[0].match(/:(.*?);/);
+            const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+            const ext = mime.includes('png') ? 'png' : 'jpg';
+            const bstr = atob(arr[1]);
+            let n = bstr.length;
+            const u8 = new Uint8Array(n);
+            while (n--) u8[n] = bstr.charCodeAt(n);
+            const blob = new Blob([u8], { type: mime });
+            const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+            const { error } = await S.sbClient.storage.from(SUPABASE_CONFIG.bucket).upload(path, blob, { contentType: mime, upsert: true });
+            if (error) throw error;
+            const { data } = S.sbClient.storage.from(SUPABASE_CONFIG.bucket).getPublicUrl(path);
+            return data?.publicUrl || dataUrl;
+        } catch (err) {
+            console.warn('Storage upload fallback to local base64:', err?.message);
+            return dataUrl;
+        }
+    }
 
-        schedulePull() {
-            clearTimeout(this._rtTimer);
-            this._rtTimer = setTimeout(() => this.pullAll(true), 500);
-        },
+    async function safeUpsert(table, rows, onConflict = 'id') {
+        if (!rows || !rows.length || !S.sbClient) return;
+        const { error } = await S.sbClient.from(table).upsert(rows, { onConflict });
+        if (error) throw new Error(`[${table}] ${error.message}`);
+    }
 
-        modalOpen() {
-            const m1 = document.getElementById('modal-root');
-            const m2 = document.getElementById('submodal-root');
-            return (m1 && !m1.classList.contains('hidden')) || (m2 && !m2.classList.contains('hidden'));
-        },
-
-        safeRender() {
-            if (this.modalOpen()) {
-                this._deferredRender = true;
-                return;
-            }
-            this._deferredRender = false;
-            renderShell();
-        },
-
-        // ---------- STORAGE UPLOAD (PUBLIC BUCKET: clinic-media) ----------
-        dataUrlToBlob(dataUrl) {
-            const parts = dataUrl.split(',');
-            const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/jpeg';
-            const bin = atob(parts[1] || '');
-            const arr = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-            return new Blob([arr], { type: mime });
-        },
-
-        async uploadMedia(dataUrl, folder = 'uploads') {
-            if (!dataUrl || !String(dataUrl).startsWith('data:') || !this.client || this.status === 'offline') {
-                return dataUrl || '';
-            }
-            try {
-                const blob = this.dataUrlToBlob(dataUrl);
-                const ext = blob.type.includes('png') ? 'png' : 'jpg';
-                const path = `${folder}/${genUUID()}.${ext}`;
-                const { error } = await this.client.storage.from('clinic-media').upload(path, blob, {
-                    contentType: blob.type,
-                    upsert: true
-                });
-                if (error) return dataUrl;
-                const { data } = this.client.storage.from('clinic-media').getPublicUrl(path);
-                return data?.publicUrl || dataUrl;
-            } catch {
-                return dataUrl;
-            }
-        },
-
-        // ---------- OPTIONAL META TABLE (satuaria_meta) ----------
-        scheduleMetaSave() {
-            if (!this.client || this.status === 'offline' || this.metaMissing) return;
-            clearTimeout(this._metaTimer);
-            this._metaTimer = setTimeout(() => this.saveMeta(), 400);
-        },
-
-        async saveMeta() {
-            if (!this.client || this.status === 'offline' || this.metaMissing) return;
-            try {
-                const db = S.db;
-                const metaVal = {
-                    clinic: db.clinic,
-                    setupDismissed: db.setupDismissed,
-                    rooms: db.rooms,
-                    staff: db.staff,
-                    attendances: db.attendances,
-                    groomings: db.groomings,
-                    transports: db.transports,
-                    stockLogs: db.stockLogs.slice(0, 150),
-                    auditLogs: db.auditLogs.slice(0, 150),
-                    petExtras: Object.fromEntries(db.pets.map(p => [p.id, { vaccines: p.vaccines || [], age: p.age || '' }])),
-                    catExtras: Object.fromEntries(db.catalog.map(c => [c.id, { cost: c.cost || 0, trackStock: !!c.trackStock, uiCategory: c.category }])),
-                    invExtras: Object.fromEntries(db.invoices.map(i => [i.id, { customer: i.customer, phone: i.phone, source: i.source, discLabel: i.discLabel || '', taxOn: !!i.taxOn, taxLabel: i.taxLabel || 'Pajak / Admin', taxRate: Number(i.taxRate) || 0, totalSavings: Number(i.totalSavings) || 0, changeAmt: Number(i.changeAmt) || 0, payDetail: i.payDetail || '' }]))
-                };
-                const { error } = await this.client.from('satuaria_meta').upsert({
-                    key: 'main',
-                    value: metaVal,
-                    updated_at: new Date().toISOString()
-                });
-                if (error && (error.code === '42P01' || String(error.message).includes('satuaria_meta'))) {
-                    this.metaMissing = true;
-                }
-            } catch {}
-        },
-
-        async loadMeta() {
-            if (!this.client || this.status === 'offline') return null;
-            try {
-                const { data, error } = await this.client.from('satuaria_meta').select('value').eq('key', 'main').maybeSingle();
-                if (error) {
-                    if (error.code === '42P01' || String(error.message).includes('satuaria_meta')) this.metaMissing = true;
-                    return null;
-                }
-                this.metaMissing = false;
-                return data?.value || null;
-            } catch {
-                return null;
-            }
-        },
-
-        // ---------- SAFE UPSERT / DELETE HELPERS ----------
-        async exec(promise, label = 'sinkron') {
-            if (!this.client || this.status === 'offline') return false;
-            try {
-                const { error } = await promise;
-                if (error) {
-                    console.warn('[SB]', label, error.message);
-                    this.setStatus('error', error.message);
-                    return false;
-                }
-                this.lastSync = nowTime();
-                if (this.status !== 'online') this.setStatus('online');
-                return true;
-            } catch (e) {
-                console.warn('[SB]', label, e);
-                this.setStatus('error', e?.message || 'Error');
-                return false;
-            }
-        },
-
-        upsertBranch(b) {
-            if (!this.client || !isUUID(b.id)) return;
-            const code = (b.code || String(b.name).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) + '-' + b.id.slice(0, 4));
-            this.exec(this.client.from('branches').upsert({
-                id: b.id, code, name: b.name, address: b.address || '', phone_wa: b.phone || '',
-                logo_url: b.logo || S.db.clinic.logo || '', is_active: b.isActive !== false
-            }), 'branch');
-        },
-        deleteBranch(id) {
-            if (!this.client || !isUUID(id)) return;
-            this.exec(this.client.from('branches').delete().eq('id', id), 'del_branch');
-        },
-
-        upsertOwner(o) {
-            if (!this.client || !isUUID(o.id)) return;
-            this.exec(this.client.from('owners').upsert({
-                id: o.id, branch_id: fkUUID(S.branch()?.id),
-                full_name: o.name, phone_wa: o.phone || '', address: o.address || '',
-                deposit_balance: ownerAvailableDP(o.id), notes: o.notes || ''
-            }), 'owner');
-        },
-
-        upsertPet(p) {
-            if (!this.client || !isUUID(p.id) || !isUUID(p.ownerId)) return;
-            this.exec(this.client.from('pets').upsert({
-                id: p.id, owner_id: p.ownerId, name: p.name, species: p.species || 'Kucing',
-                breed: p.breed || '', sex: p.sex || 'Jantan', dob: p.dob || null,
-                weight_kg: p.weight ? Number(p.weight) : null, allergies: p.allergies || '',
-                microchip: p.microchip || '', photo_url: p.photo || ''
-            }), 'pet');
-            this.scheduleMetaSave();
-        },
-
-        upsertCatalog(c) {
-            if (!this.client || !isUUID(c.id)) return;
-            this.exec(this.client.from('catalog_items').upsert({
-                id: c.id, branch_id: fkUUID(S.branch()?.id),
-                code: c.code || null, name: c.name,
-                category: CAT_UI_TO_DB[c.category] || 'retail',
-                unit: c.unit || 'pcs', price: Number(c.price) || 0,
-                stock_qty: Number(c.stock) || 0, min_stock: Number(c.minStock) || 5,
-                batch_no: c.batchNo || null, expiry_date: c.expiryDate || null, is_active: true
-            }), 'catalog');
-            this.scheduleMetaSave();
-        },
-        deleteCatalog(id) {
-            if (!this.client || !isUUID(id)) return;
-            this.exec(this.client.from('catalog_items').delete().eq('id', id), 'del_catalog');
-            this.scheduleMetaSave();
-        },
-
-        upsertPromo(p) {
-            if (!this.client || !isUUID(p.id)) return;
-            this.exec(this.client.from('promo_presets').upsert({
-                id: p.id, branch_id: fkUUID(S.branch()?.id),
-                name: p.name, discount_type: DISC_UI_TO_DB(p.type),
-                discount_value: Number(p.value) || 0, is_active: p.active !== false
-            }), 'promo');
-        },
-        deletePromo(id) {
-            if (!this.client || !isUUID(id)) return;
-            this.exec(this.client.from('promo_presets').delete().eq('id', id), 'del_promo');
-        },
-
-        upsertVisit(q) {
-            if (!this.client || !isUUID(q.id)) return;
-            const pet = S.db.pets.find(x => x.id === q.petId);
-            this.exec(this.client.from('visits').upsert({
-                id: q.id, branch_id: fkUUID(q.branchId || S.branch()?.id),
-                owner_id: fkUUID(pet?.ownerId), pet_id: fkUUID(q.petId),
-                triage: TRIAGE_UI_TO_DB[q.triage] || 'normal',
-                service_target: DEST_UI_TO_DB[q.dest] || 'poli',
-                complaint: q.reason || '', status: QSTAT_UI_TO_DB[q.status] || 'waiting'
-            }), 'visit');
-        },
-
-        upsertMedical(rec, kind) {
-            if (!this.client || !isUUID(rec.id)) return;
-            let payload;
-            if (kind === 'soap') {
-                payload = {
-                    id: rec.id, branch_id: fkUUID(rec.branchId || S.branch()?.id),
-                    visit_id: null, pet_id: fkUUID(rec.petId),
-                    subjective: rec.s || '', objective: rec.o || '',
-                    assessment: rec.a || '', plan: rec.p || '',
-                    vitals: { recordKind: 'soap', ...(rec.vitals || {}), items: rec.items || [] },
-                    lab_notes: null, surgery_notes: null,
-                    next_control_date: rec.nextDate || null
-                };
-            } else if (kind === 'lab') {
-                payload = {
-                    id: rec.id, branch_id: fkUUID(S.branch()?.id),
-                    visit_id: null, pet_id: fkUUID(rec.petId),
-                    subjective: '', objective: '', assessment: rec.type || 'Lab', plan: rec.status || 'Selesai',
-                    vitals: { recordKind: 'lab', type: rec.type, status: rec.status, fee: rec.fee || 0, photo: rec.photo || '', date: rec.date },
-                    lab_notes: rec.findings || '', surgery_notes: null, next_control_date: null
-                };
-            } else {
-                payload = {
-                    id: rec.id, branch_id: fkUUID(S.branch()?.id),
-                    visit_id: null, pet_id: fkUUID(rec.petId),
-                    subjective: '', objective: rec.anesthesia || '', assessment: rec.procedure || 'Bedah', plan: 'Selesai',
-                    vitals: { recordKind: 'surgery', procedure: rec.procedure, anesthesia: rec.anesthesia, fee: rec.fee || 0, date: rec.date },
-                    lab_notes: null, surgery_notes: rec.notes || '', next_control_date: null
-                };
-            }
-            this.exec(this.client.from('medical_records').upsert(payload), `med_${kind}`);
-        },
-
-        upsertStay(s, type) {
-            if (!this.client || !isUUID(s.id)) return;
-            const pet = S.db.pets.find(x => x.id === s.petId);
-            const isInap = type === 'rawat_inap';
-            const statusMap = isInap
-                ? (s.status === 'Dirawat' ? 'active' : 'discharged')
-                : (s.status === 'Check-In' ? 'active' : (s.status === 'Eskalasi Medis' ? 'escalated' : 'discharged'));
-            const wrapped = isInap
-                ? { meta: { cage: s.cage, diagnosis: s.diagnosis, admitDate: s.admitDate }, logs: s.flows || [], extraItems: s.extraItems || [] }
-                : { meta: { roomCode: s.roomCode, roomClass: s.roomClass, nights: s.nights }, logs: s.logs || [], extraItems: [] };
-            this.exec(this.client.from('stays').upsert({
-                id: s.id, branch_id: fkUUID(S.branch()?.id),
-                owner_id: fkUUID(pet?.ownerId), pet_id: fkUUID(s.petId),
-                stay_type: type,
-                room_zone: isInap ? (s.zone || 'Bangsal Umum') : (s.roomClass || 'Standard'),
-                season_tier: 'normal',
-                screening_passed: !isInap,
-                daily_rate: Number(isInap ? s.dailyRate : s.nightlyRate) || 0,
-                daily_logs: wrapped,
-                escalated_from_hotel: s.status === 'Eskalasi Medis',
-                check_out_at: statusMap !== 'active' ? new Date().toISOString() : null,
-                status: statusMap
-            }), `stay_${type}`);
-        },
-
-        async upsertInvoiceFull(inv) {
-            if (!this.client || !isUUID(inv.id)) return;
-            const invNo = inv.invNo || ('INV-' + inv.id.slice(0, 6).toUpperCase());
-            const paidSum = (inv.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
-            const payload = {
-                id: inv.id, branch_id: fkUUID(inv.branchId || S.branch()?.id),
-                invoice_no: invNo,
-                owner_id: fkUUID(inv.ownerId), pet_id: fkUUID(inv.petId), visit_id: null,
-                subtotal: Number(inv.subtotal) || 0,
-                item_discount_total: Number(inv.itemDiscTotal) || 0,
-                bill_discount_type: DISC_UI_TO_DB(inv.discType),
-                bill_discount_value: Number(inv.discVal) || 0,
-                bill_discount_amount: Number(inv.globalDiscAmt) || 0,
-                grand_total: Number(inv.total) || 0,
-                dp_used: Number(inv.dpUsed) || 0,
-                refund_amount: Number(inv.refundPaid) || 0,
-                paid_amount: inv.status === 'Lunas' ? (Number(inv.total) || 0) : paidSum,
-                payments: inv.payments || [],
-                status: INVSTAT_UI_TO_DB[inv.status] || 'unpaid',
-                paid_at: inv.status === 'Lunas' ? new Date().toISOString() : null
-            };
-            const ok = await this.exec(this.client.from('invoices').upsert(payload), 'invoice');
-            if (ok && Array.isArray(inv.items)) {
-                await this.client.from('invoice_items').delete().eq('invoice_id', inv.id);
-                if (inv.items.length) {
-                    const rows = inv.items.map(it => ({
-                        id: genUUID(),
-                        invoice_id: inv.id,
-                        catalog_item_id: fkUUID(it.catId),
-                        item_name: it.name,
-                        qty: Number(it.qty) || 1,
-                        unit_price: Number(it.price) || 0,
-                        discount_type: DISC_UI_TO_DB(it.discType),
-                        discount_value: Number(it.discVal) || 0,
-                        line_total: Math.max(0, (Number(it.qty) || 1) * (Number(it.price) || 0) - calcItemDiscAmt(it))
-                    }));
-                    await this.exec(this.client.from('invoice_items').insert(rows), 'invoice_items');
-                }
-            }
-            this.scheduleMetaSave();
-        },
-
-        insertDepositLedger({ id, ownerId, invoiceId, txType, amount, method, note }) {
-            if (!this.client) return;
-            this.exec(this.client.from('deposit_ledger').insert({
-                id: isUUID(id) ? id : genUUID(),
-                branch_id: fkUUID(S.branch()?.id),
-                owner_id: fkUUID(ownerId),
-                invoice_id: fkUUID(invoiceId),
-                tx_type: txType,
-                amount: Number(amount) || 0,
-                method: method || 'Tunai',
-                note: note || ''
-            }), 'deposit_ledger');
-            const ow = S.db.owners.find(o => o.id === ownerId);
-            if (ow) this.upsertOwner(ow);
-        },
-
-        insertCashbook(c) {
-            if (!this.client || !isUUID(c.id)) return;
-            this.exec(this.client.from('cashbook').upsert({
-                id: c.id, branch_id: fkUUID(c.branchId || S.branch()?.id),
-                tx_date: c.date || today(),
-                direction: c.type === 'OUT' ? 'out' : 'in',
-                category: c.category || 'Umum',
-                method: c.method || 'Tunai',
-                amount: Number(c.amount) || 0,
-                ref_invoice_id: fkUUID(c.refInvoiceId),
-                note: c.note || ''
-            }), 'cashbook');
-        },
-
-        insertShiftClosure(sc) {
-            if (!this.client || !isUUID(sc.id)) return;
-            this.exec(this.client.from('shift_closures').upsert({
-                id: sc.id, branch_id: fkUUID(sc.branchId || S.branch()?.id),
-                shift_name: sc.shiftName || 'Shift',
-                system_cash: Number(sc.systemCash) || 0,
-                actual_cash: Number(sc.actualCash) || 0,
-                difference: Number(sc.difference) || 0,
-                note: sc.note || ''
-            }), 'shift_closures');
-        },
-
-        // ---------- FULL PULL FROM SUPABASE ----------
-        async pullAll(silent = false) {
-            if (!this.client) return false;
-            try {
-                if (!silent) this.setStatus('syncing');
-                const [
-                    rBr, rOw, rPt, rCt, rPr, rVs, rMd, rSt, rIv, rIi, rDp, rCb, rSc, meta
-                ] = await Promise.all([
-                    this.client.from('branches').select('*').order('created_at', { ascending: true }),
-                    this.client.from('owners').select('*').order('created_at', { ascending: false }),
-                    this.client.from('pets').select('*').order('created_at', { ascending: false }),
-                    this.client.from('catalog_items').select('*').order('created_at', { ascending: false }),
-                    this.client.from('promo_presets').select('*').order('created_at', { ascending: false }),
-                    this.client.from('visits').select('*').order('created_at', { ascending: false }),
-                    this.client.from('medical_records').select('*').order('created_at', { ascending: false }),
-                    this.client.from('stays').select('*').order('check_in_at', { ascending: false }),
-                    this.client.from('invoices').select('*').order('created_at', { ascending: false }),
-                    this.client.from('invoice_items').select('*'),
-                    this.client.from('deposit_ledger').select('*').order('created_at', { ascending: true }),
-                    this.client.from('cashbook').select('*').order('created_at', { ascending: false }),
-                    this.client.from('shift_closures').select('*').order('closed_at', { ascending: false }),
-                    this.loadMeta()
-                ]);
-
-                const db = S.db;
-                const firstErr = [rBr, rOw, rPt, rCt, rPr, rVs, rMd, rSt, rIv, rIi, rDp, rCb, rSc].find(r => r.error)?.error;
-                if (firstErr) {
-                    this.setStatus('error', firstErr.message);
-                    if (!silent) toast('Gagal tarik data: ' + firstErr.message, 'danger');
-                    return false;
-                }
-
-                // Meta extras
-                const petExtras = meta?.petExtras || {};
-                const catExtras = meta?.catExtras || {};
-                const invExtras = meta?.invExtras || {};
-                if (meta?.clinic) db.clinic = { ...db.clinic, ...meta.clinic };
-                if (typeof meta?.setupDismissed === 'boolean') db.setupDismissed = meta.setupDismissed;
-                if (Array.isArray(meta?.rooms)) db.rooms = meta.rooms;
-                if (Array.isArray(meta?.staff)) db.staff = meta.staff;
-                if (Array.isArray(meta?.attendances)) db.attendances = meta.attendances;
-                if (Array.isArray(meta?.groomings)) db.groomings = meta.groomings;
-                if (Array.isArray(meta?.transports)) db.transports = meta.transports;
-                if (Array.isArray(meta?.stockLogs)) db.stockLogs = meta.stockLogs;
-                if (Array.isArray(meta?.auditLogs)) db.auditLogs = meta.auditLogs;
-
-                db.branches = (rBr.data || []).map(b => ({
-                    id: b.id, code: b.code, name: b.name, address: b.address || '',
-                    phone: b.phone_wa || '', logo: b.logo_url || '', isActive: b.is_active !== false
-                }));
-                if (db.branches.length && !db.branches.some(b => b.id === db.activeBranchId)) {
-                    db.activeBranchId = db.branches[0].id;
-                }
-
-                db.owners = (rOw.data || []).map(o => ({
-                    id: o.id, name: o.full_name, phone: o.phone_wa || '', address: o.address || '', notes: o.notes || ''
-                }));
-
-                db.pets = (rPt.data || []).map(p => ({
-                    id: p.id, ownerId: p.owner_id, name: p.name, species: p.species || 'Kucing',
-                    breed: p.breed || '', sex: p.sex || 'Jantan', dob: p.dob || '',
-                    age: petExtras[p.id]?.age || '', weight: p.weight_kg ?? '',
-                    microchip: p.microchip || '', allergies: p.allergies || '',
-                    photo: p.photo_url || '', vaccines: petExtras[p.id]?.vaccines || []
-                }));
-
-                db.catalog = (rCt.data || []).map(c => ({
-                    id: c.id, code: c.code || '', name: c.name,
-                    category: catExtras[c.id]?.uiCategory || CAT_DB_TO_UI[c.category] || 'Petshop & Pakan',
-                    cost: Number(catExtras[c.id]?.cost) || 0,
-                    price: Number(c.price) || 0,
-                    trackStock: typeof catExtras[c.id]?.trackStock === 'boolean' ? catExtras[c.id].trackStock : (c.stock_qty > 0),
-                    stock: Number(c.stock_qty) || 0, minStock: Number(c.min_stock) || 5,
-                    unit: c.unit || 'pcs', batchNo: c.batch_no || '', expiryDate: c.expiry_date || ''
-                }));
-
-                db.promoPresets = (rPr.data || []).map(p => ({
-                    id: p.id, name: p.name, type: DISC_DB_TO_UI(p.discount_type),
-                    value: Number(p.discount_value) || 0, note: '', active: p.is_active !== false
-                }));
-
-                db.queue = (rVs.data || []).map(v => {
-                    const dt = v.created_at ? new Date(v.created_at) : new Date();
-                    const dStr = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${String(dt.getDate()).padStart(2,'0')}`;
-                    const tStr = `${String(dt.getHours()).padStart(2,'0')}:${String(dt.getMinutes()).padStart(2,'0')}`;
-                    return {
-                        id: v.id, branchId: v.branch_id || '', petId: v.pet_id || '',
-                        date: dStr, time: tStr,
-                        triage: TRIAGE_DB_TO_UI[v.triage] || 'Normal',
-                        dest: DEST_DB_TO_UI[v.service_target] || 'Poli Medis SOAP',
-                        reason: v.complaint || '', status: QSTAT_DB_TO_UI[v.status] || 'Menunggu'
-                    };
-                });
-
-                const soaps = [], labs = [], surgeries = [];
-                (rMd.data || []).forEach(m => {
-                    const vit = m.vitals || {};
-                    const dt = m.created_at ? String(m.created_at).slice(0, 10) : today();
-                    if (vit.recordKind === 'lab' || m.lab_notes) {
-                        labs.push({ id: m.id, petId: m.pet_id || '', date: vit.date || dt, type: vit.type || m.assessment || 'Lab', status: vit.status || m.plan || 'Selesai', findings: m.lab_notes || '', photo: vit.photo || '', fee: Number(vit.fee) || 0 });
-                    } else if (vit.recordKind === 'surgery' || m.surgery_notes) {
-                        surgeries.push({ id: m.id, petId: m.pet_id || '', date: vit.date || dt, procedure: vit.procedure || m.assessment || 'Bedah', anesthesia: vit.anesthesia || m.objective || '', notes: m.surgery_notes || '', fee: Number(vit.fee) || 0 });
-                    } else {
-                        soaps.push({ id: m.id, branchId: m.branch_id || '', petId: m.pet_id || '', date: dt, s: m.subjective || '', o: m.objective || '', a: m.assessment || '', p: m.plan || '', vitals: vit, nextDate: m.next_control_date || '', items: vit.items || [] });
-                    }
-                });
-                db.soaps = soaps; db.labs = labs; db.surgeries = surgeries;
-
-                const inpatients = [], hotels = [];
-                (rSt.data || []).forEach(st => {
-                    const rawLog = st.daily_logs;
-                    const wrapped = Array.isArray(rawLog) ? { meta: {}, logs: rawLog, extraItems: [] } : (rawLog || { meta: {}, logs: [], extraItems: [] });
-                    const m = wrapped.meta || {};
-                    if (st.stay_type === 'rawat_inap') {
-                        inpatients.push({
-                            id: st.id, petId: st.pet_id || '', zone: st.room_zone || 'Bangsal Umum',
-                            cage: m.cage || '-', admitDate: m.admitDate || String(st.check_in_at || '').slice(0, 10) || today(),
-                            dailyRate: Number(st.daily_rate) || 0, diagnosis: m.diagnosis || '',
-                            status: st.status === 'active' ? 'Dirawat' : 'Pulang',
-                            flows: wrapped.logs || [], extraItems: wrapped.extraItems || []
-                        });
-                    } else {
-                        hotels.push({
-                            id: st.id, petId: st.pet_id || '', roomCode: m.roomCode || '-',
-                            roomClass: m.roomClass || st.room_zone || 'Standard',
-                            nights: Number(m.nights) || 1, nightlyRate: Number(st.daily_rate) || 0,
-                            status: st.status === 'active' ? 'Check-In' : (st.status === 'escalated' ? 'Eskalasi Medis' : 'Selesai'),
-                            logs: wrapped.logs || []
-                        });
-                    }
-                });
-                db.inpatients = inpatients; db.hotels = hotels;
-
-                // Invoices & items
-                const itemsByInv = {};
-                (rIi.data || []).forEach(it => {
-                    if (!itemsByInv[it.invoice_id]) itemsByInv[it.invoice_id] = [];
-                    itemsByInv[it.invoice_id].push({
-                        catId: it.catalog_item_id || '', name: it.item_name,
-                        category: 'Umum', qty: Number(it.qty) || 1, price: Number(it.unit_price) || 0,
-                        discType: DISC_DB_TO_UI(it.discount_type), discVal: Number(it.discount_value) || 0
+    async function pushAllToSupabase() {
+        if (!S.sbClient && !(await initSupabase(false))) {
+            toast('Hubungkan URL & Anon Key Supabase terlebih dahulu.', 'warn');
+            return;
+        }
+        const db = S.db;
+        try {
+            setSbStatus('connecting');
+            await safeUpsert('branches', db.branches.map(b => ({ id: b.id, name: b.name, address: b.address || '', phone: b.phone || '' })));
+            await safeUpsert('owners', db.owners.map(o => ({ id: o.id, name: o.name, phone: o.phone || '', address: o.address || '' })));
+            await safeUpsert('pets', db.pets.map(p => ({
+                id: p.id, owner_id: p.ownerId || null, name: p.name, species: p.species || 'Kucing',
+                breed: p.breed || '', sex: p.sex || 'Jantan', age: p.age || '',
+                weight: p.weight ? Number(p.weight) : null, microchip: p.microchip || '',
+                allergies: p.allergies || '', photo_url: p.photo || '', vaccines: p.vaccines || []
+            })));
+            await safeUpsert('catalog_items', db.catalog.map(c => ({
+                id: c.id, name: c.name, category: c.category || 'Umum', code: c.code || '',
+                cost: Number(c.cost) || 0, price: Number(c.price) || 0, track_stock: !!c.trackStock,
+                stock: Number(c.stock) || 0, min_stock: Number(c.minStock) || 5, unit: c.unit || 'pcs'
+            })));
+            await safeUpsert('promo_presets', db.promoPresets.map(p => ({
+                id: p.id, name: p.name, type: p.type || 'pct', value: Number(p.value) || 0, note: p.note || '', active: p.active !== false
+            })));
+            await safeUpsert('visits', db.queue.map(q => ({
+                id: q.id, branch_id: q.branchId || null, pet_id: q.petId || null, visit_date: q.date || today(),
+                visit_time: q.time || nowTime(), triage: q.triage || 'Normal', destination: q.dest || 'Poli Medis SOAP',
+                reason: q.reason || '', status: q.status || 'Menunggu'
+            })));
+            await safeUpsert('medical_records', db.soaps.map(s => ({
+                id: s.id, branch_id: s.branchId || null, pet_id: s.petId || null, record_date: s.date || today(),
+                subjective: s.s || '', assessment: s.a || '', plan: s.p || '', next_date: s.nextDate || null, items: s.items || []
+            })));
+            const staysRows = [
+                ...db.inpatients.map(i => ({
+                    id: i.id, stay_type: 'rawat_inap', pet_id: i.petId || null, zone: i.zone || 'Bangsal Umum',
+                    room_code: i.cage || '', admit_date: i.admitDate || today(), daily_rate: Number(i.dailyRate) || 0,
+                    nights: 1, diagnosis: i.diagnosis || '', status: i.status || 'Dirawat', extra_items: i.extraItems || []
+                })),
+                ...db.hotels.map(h => ({
+                    id: h.id, stay_type: 'pet_hotel', pet_id: h.petId || null, zone: h.roomClass || 'Standard',
+                    room_code: h.roomCode || '', admit_date: today(), daily_rate: Number(h.nightlyRate) || 0,
+                    nights: Number(h.nights) || 1, diagnosis: '', status: h.status || 'Check-In', extra_items: []
+                }))
+            ];
+            await safeUpsert('stays', staysRows);
+            await safeUpsert('invoices', db.invoices.map(i => ({
+                id: i.id, branch_id: i.branchId || null, owner_id: i.ownerId || null, pet_id: i.petId || null,
+                customer: i.customer || 'Pelanggan Umum', phone: i.phone || '', source: i.source || 'Kasir / Retail',
+                invoice_date: i.date || today(), disc_type: i.discType || 'rp', disc_val: Number(i.discVal) || 0,
+                disc_label: i.discLabel || '', tax_on: !!i.taxOn, tax_label: i.taxLabel || 'Pajak / Admin',
+                tax_rate: Number(i.taxRate) || 0, subtotal: Number(i.subtotal) || 0,
+                item_disc_total: Number(i.itemDiscTotal) || 0, global_disc_amt: Number(i.globalDiscAmt) || 0,
+                total_savings: Number(i.totalSavings) || 0, tax_amt: Number(i.taxAmt) || 0, total: Number(i.total) || 0,
+                dp_used: Number(i.dpUsed) || 0, refund_paid: Number(i.refundPaid) || 0, balance_due: Number(i.balanceDue) || 0,
+                change_amt: Number(i.changeAmt) || 0, pay_detail: i.payDetail || '', payments: i.payments || [],
+                status: i.status || 'Belum Lunas'
+            })));
+            const invItems = [];
+            db.invoices.forEach(inv => {
+                (inv.items || []).forEach((it, idx) => {
+                    invItems.push({
+                        id: `${inv.id}-IT-${idx}`, invoice_id: inv.id, cat_id: it.catId || null,
+                        name: it.name, category: it.category || 'Umum', qty: Number(it.qty) || 1,
+                        price: Number(it.price) || 0, disc_type: it.discType || 'rp', disc_val: Number(it.discVal) || 0
                     });
                 });
-                db.invoices = (rIv.data || []).map(iv => {
-                    const ex = invExtras[iv.id] || {};
-                    const items = itemsByInv[iv.id] || [];
-                    const pet = db.pets.find(p => p.id === iv.pet_id);
-                    const ow = db.owners.find(o => o.id === iv.owner_id);
-                    const base = {
-                        id: iv.id, invNo: iv.invoice_no, branchId: iv.branch_id || '',
-                        ownerId: iv.owner_id || '', petId: iv.pet_id || '',
-                        customer: ex.customer || (pet ? `${ow?.name || 'Pemilik'} (${pet.name})` : (ow?.name || 'Pelanggan Umum')),
-                        phone: ex.phone || ow?.phone || '',
-                        source: ex.source || 'Kasir / Retail',
-                        date: String(iv.created_at || '').slice(0, 10) || today(),
-                        items,
-                        discType: DISC_DB_TO_UI(iv.bill_discount_type),
-                        discVal: Number(iv.bill_discount_value) || 0,
-                        discLabel: ex.discLabel || '',
-                        taxOn: !!ex.taxOn, taxLabel: ex.taxLabel || 'Pajak / Admin', taxRate: Number(ex.taxRate) || 0,
-                        dpUsed: Number(iv.dp_used) || 0, refundPaid: Number(iv.refund_amount) || 0,
-                        payments: Array.isArray(iv.payments) && iv.payments.length ? iv.payments : [{ method: 'Tunai', amount: Number(iv.paid_amount) || 0 }],
-                        changeAmt: Number(ex.changeAmt) || 0, payDetail: ex.payDetail || '',
-                        status: INVSTAT_DB_TO_UI[iv.status] || 'Belum Lunas'
-                    };
-                    Object.assign(base, calcInvoiceTotals(base));
-                    base.balanceDue = base.status === 'Lunas' ? 0 : Math.max(0, base.total - base.dpUsed);
-                    return base;
-                });
-
-                // Reconstruct deposits FIFO from deposit_ledger
-                const deposits = [];
-                (rDp.data || []).forEach(tx => {
-                    const dt = String(tx.created_at || '').slice(0, 10) || today();
-                    if (tx.tx_type === 'deposit_in') {
-                        deposits.push({
-                            id: tx.id, dpNo: 'DP-' + String(tx.id).slice(0, 6).toUpperCase(),
-                            ownerId: tx.owner_id || '', petId: '', date: dt,
-                            amount: Number(tx.amount) || 0, usedAmount: 0, refundedAmount: 0,
-                            method: tx.method || 'Tunai', note: tx.note || ''
-                        });
-                    } else if (tx.tx_type === 'deposit_use' || tx.tx_type === 'refund_out') {
-                        let rem = Number(tx.amount) || 0;
-                        const field = tx.tx_type === 'deposit_use' ? 'usedAmount' : 'refundedAmount';
-                        deposits.filter(d => d.ownerId === tx.owner_id).forEach(d => {
-                            if (rem <= 0) return;
-                            const avail = Math.max(0, d.amount - d.usedAmount - d.refundedAmount);
-                            const take = Math.min(avail, rem);
-                            d[field] += take; rem -= take;
-                        });
-                    }
-                });
-                db.deposits = deposits.reverse();
-
-                db.cashbook = (rCb.data || []).map(c => ({
-                    id: c.id, branchId: c.branch_id || '', date: c.tx_date || today(),
-                    type: c.direction === 'out' ? 'OUT' : 'IN',
-                    category: c.category || 'Umum', method: c.method || 'Tunai',
-                    amount: Number(c.amount) || 0, refInvoiceId: c.ref_invoice_id || '', note: c.note || ''
-                }));
-
-                db.shiftClosings = (rSc.data || []).map(s => ({
-                    id: s.id, branchId: s.branch_id || '', date: String(s.closed_at || '').slice(0, 10) || today(),
-                    shiftName: s.shift_name, systemCash: Number(s.system_cash) || 0,
-                    actualCash: Number(s.actual_cash) || 0, difference: Number(s.difference) || 0,
-                    note: s.note || ''
-                }));
-
-                S.save();
-                this.lastSync = nowTime();
-                this.setStatus('online');
-                this.safeRender();
-                if (!silent) toast('Data Cloud berhasil ditarik.');
-                return true;
-            } catch (e) {
-                this.setStatus('error', e?.message || 'Error pull');
-                if (!silent) toast('Gagal tarik data dari Cloud.', 'danger');
-                return false;
-            }
-        },
-
-        // ---------- PUSH ALL LOCAL DATA TO SUPABASE ----------
-        async pushAll() {
-            if (!this.client) { toast('Hubungkan Supabase terlebih dahulu.', 'warn'); return; }
-            this.setStatus('syncing');
-            try {
-                const db = S.db;
-                // Ensure UUIDs on existing local records if any
-                db.branches.forEach(b => { if (!isUUID(b.id)) b.id = genUUID(); this.upsertBranch(b); });
-                db.owners.forEach(o => { if (!isUUID(o.id)) o.id = genUUID(); this.upsertOwner(o); });
-                db.pets.forEach(p => { if (!isUUID(p.id)) p.id = genUUID(); this.upsertPet(p); });
-                db.catalog.forEach(c => { if (!isUUID(c.id)) c.id = genUUID(); this.upsertCatalog(c); });
-                db.promoPresets.forEach(p => { if (!isUUID(p.id)) p.id = genUUID(); this.upsertPromo(p); });
-                db.queue.forEach(q => { if (!isUUID(q.id)) q.id = genUUID(); this.upsertVisit(q); });
-                db.soaps.forEach(s => { if (!isUUID(s.id)) s.id = genUUID(); this.upsertMedical(s, 'soap'); });
-                db.labs.forEach(l => { if (!isUUID(l.id)) l.id = genUUID(); this.upsertMedical(l, 'lab'); });
-                db.surgeries.forEach(s => { if (!isUUID(s.id)) s.id = genUUID(); this.upsertMedical(s, 'surgery'); });
-                db.inpatients.forEach(i => { if (!isUUID(i.id)) i.id = genUUID(); this.upsertStay(i, 'rawat_inap'); });
-                db.hotels.forEach(h => { if (!isUUID(h.id)) h.id = genUUID(); this.upsertStay(h, 'pet_hotel'); });
-                for (const inv of db.invoices) {
-                    if (!isUUID(inv.id)) inv.id = genUUID();
-                    await this.upsertInvoiceFull(inv);
-                }
-                db.cashbook.forEach(c => { if (!isUUID(c.id)) c.id = genUUID(); this.insertCashbook(c); });
-                db.shiftClosings.forEach(sc => { if (!isUUID(sc.id)) sc.id = genUUID(); this.insertShiftClosure(sc); });
-                await this.saveMeta();
-                S.save();
-                this.lastSync = nowTime();
-                this.setStatus('online');
-                toast('Semua data lokal berhasil dikirim ke Cloud!');
-            } catch (e) {
-                this.setStatus('error', e?.message || 'Error push');
-                toast('Sebagian data gagal dikirim ke Cloud.', 'danger');
-            }
+            });
+            await safeUpsert('invoice_items', invItems);
+            await safeUpsert('deposit_ledger', db.deposits.map(d => ({
+                id: d.id, owner_id: d.ownerId || null, pet_id: d.petId || null, deposit_date: d.date || today(),
+                amount: Number(d.amount) || 0, used_amount: Number(d.usedAmount) || 0,
+                refunded_amount: Number(d.refundedAmount) || 0, method: d.method || 'Tunai', note: d.note || ''
+            })));
+            await safeUpsert('cashbook', db.cashbook.map(c => ({
+                id: c.id, branch_id: c.branchId || null, entry_date: c.date || today(), type: c.type || 'IN',
+                category: c.category || 'Umum', method: c.method || 'Tunai', amount: Number(c.amount) || 0, note: c.note || ''
+            })));
+            await safeUpsert('shift_closures', (db.shiftClosings || []).map(sc => ({
+                id: sc.id, branch_id: sc.branchId || null, shift_date: sc.date || today(),
+                cashier: sc.cashier || '', cash_in: Number(sc.cashIn) || 0, cash_out: Number(sc.cashOut) || 0,
+                physical_cash: Number(sc.physicalCash) || 0, note: sc.note || ''
+            })));
+            setSbStatus('live', '');
+            toast('Semua data berhasil dikirim (Push) ke Supabase Cloud!');
+        } catch (err) {
+            const msg = err?.message || 'Gagal Push ke Supabase';
+            setSbStatus('error', msg);
+            toast(`Push gagal: ${msg}`, 'danger');
+            if (S.tab === 'manajemen' && S.sub.manajemen === 'data') renderShell();
         }
-    };
+    }
+
+    async function pullFromSupabase(showToast = true) {
+        if (!S.sbClient && !(await initSupabase(false))) {
+            if (showToast) toast('Hubungkan Supabase terlebih dahulu.', 'warn');
+            return;
+        }
+        try {
+            const get = async (tbl) => {
+                const { data, error } = await S.sbClient.from(tbl).select('*');
+                if (error) throw new Error(`[${tbl}] ${error.message}`);
+                return data || [];
+            };
+            const [branches, owners, pets, catalog, promos, visits, soaps, stays, invoices, invItems, deposits, cashbook, shifts] = await Promise.all([
+                get('branches'), get('owners'), get('pets'), get('catalog_items'), get('promo_presets'),
+                get('visits'), get('medical_records'), get('stays'), get('invoices'), get('invoice_items'),
+                get('deposit_ledger'), get('cashbook'), get('shift_closures')
+            ]);
+            const db = S.db;
+            if (branches.length) {
+                db.branches = branches.map(b => ({ id: b.id, name: b.name, address: b.address || '', phone: b.phone || '' }));
+                if (!db.activeBranchId) db.activeBranchId = db.branches[0].id;
+            }
+            db.owners = owners.map(o => ({ id: o.id, name: o.name, phone: o.phone || '', address: o.address || '' }));
+            db.pets = pets.map(p => ({
+                id: p.id, ownerId: p.owner_id || '', name: p.name, species: p.species || 'Kucing',
+                breed: p.breed || '', sex: p.sex || 'Jantan', age: p.age || '', weight: p.weight ?? '',
+                microchip: p.microchip || '', allergies: p.allergies || '', photo: p.photo_url || '',
+                vaccines: Array.isArray(p.vaccines) ? p.vaccines : []
+            }));
+            db.catalog = catalog.map(c => ({
+                id: c.id, name: c.name, category: c.category || 'Umum', code: c.code || '',
+                cost: Number(c.cost) || 0, price: Number(c.price) || 0, trackStock: !!c.track_stock,
+                stock: Number(c.stock) || 0, minStock: Number(c.min_stock) || 5, unit: c.unit || 'pcs'
+            }));
+            db.promoPresets = promos.map(p => ({
+                id: p.id, name: p.name, type: p.type || 'pct', value: Number(p.value) || 0, note: p.note || '', active: p.active !== false
+            }));
+            db.queue = visits.map(v => ({
+                id: v.id, branchId: v.branch_id || '', petId: v.pet_id || '', date: v.visit_date || today(),
+                time: v.visit_time || nowTime(), triage: v.triage || 'Normal', dest: v.destination || 'Poli Medis SOAP',
+                reason: v.reason || '', status: v.status || 'Menunggu'
+            }));
+            db.soaps = soaps.map(s => ({
+                id: s.id, branchId: s.branch_id || '', petId: s.pet_id || '', date: s.record_date || today(),
+                s: s.subjective || '', a: s.assessment || '', p: s.plan || '', nextDate: s.next_date || '',
+                items: Array.isArray(s.items) ? s.items : []
+            }));
+            db.inpatients = stays.filter(x => x.stay_type === 'rawat_inap').map(i => ({
+                id: i.id, petId: i.pet_id || '', zone: i.zone || 'Bangsal Umum', cage: i.room_code || '',
+                admitDate: i.admit_date || today(), dailyRate: Number(i.daily_rate) || 0,
+                diagnosis: i.diagnosis || '', status: i.status || 'Dirawat', flows: [], extraItems: Array.isArray(i.extra_items) ? i.extra_items : []
+            }));
+            db.hotels = stays.filter(x => x.stay_type === 'pet_hotel').map(h => ({
+                id: h.id, petId: h.pet_id || '', roomCode: h.room_code || '', roomClass: h.zone || 'Standard',
+                nights: Number(h.nights) || 1, nightlyRate: Number(h.daily_rate) || 0, status: h.status || 'Check-In', logs: []
+            }));
+            const itemsByInv = {};
+            invItems.forEach(it => {
+                if (!itemsByInv[it.invoice_id]) itemsByInv[it.invoice_id] = [];
+                itemsByInv[it.invoice_id].push({
+                    catId: it.cat_id || '', name: it.name, category: it.category || 'Umum',
+                    qty: Number(it.qty) || 1, price: Number(it.price) || 0, discType: it.disc_type || 'rp', discVal: Number(it.disc_val) || 0
+                });
+            });
+            db.invoices = invoices.map(i => ({
+                id: i.id, branchId: i.branch_id || '', ownerId: i.owner_id || '', petId: i.pet_id || '',
+                customer: i.customer || 'Pelanggan Umum', phone: i.phone || '', source: i.source || 'Kasir / Retail',
+                date: i.invoice_date || today(), items: itemsByInv[i.id] || [],
+                discType: i.disc_type || 'rp', discVal: Number(i.disc_val) || 0, discLabel: i.disc_label || '',
+                taxOn: !!i.tax_on, taxLabel: i.tax_label || 'Pajak / Admin', taxRate: Number(i.tax_rate) || 0,
+                subtotal: Number(i.subtotal) || 0, itemDiscTotal: Number(i.item_disc_total) || 0,
+                globalDiscAmt: Number(i.global_disc_amt) || 0, totalSavings: Number(i.total_savings) || 0,
+                taxAmt: Number(i.tax_amt) || 0, total: Number(i.total) || 0, dpUsed: Number(i.dp_used) || 0,
+                refundPaid: Number(i.refund_paid) || 0, balanceDue: Number(i.balance_due) || 0,
+                changeAmt: Number(i.change_amt) || 0, payDetail: i.pay_detail || '',
+                payments: Array.isArray(i.payments) ? i.payments : [], status: i.status || 'Belum Lunas'
+            }));
+            db.deposits = deposits.map(d => ({
+                id: d.id, ownerId: d.owner_id || '', petId: d.pet_id || '', date: d.deposit_date || today(),
+                amount: Number(d.amount) || 0, usedAmount: Number(d.used_amount) || 0,
+                refundedAmount: Number(d.refunded_amount) || 0, method: d.method || 'Tunai', note: d.note || ''
+            }));
+            db.cashbook = cashbook.map(c => ({
+                id: c.id, branchId: c.branch_id || '', date: c.entry_date || today(), type: c.type || 'IN',
+                category: c.category || 'Umum', method: c.method || 'Tunai', amount: Number(c.amount) || 0, note: c.note || ''
+            }));
+            db.shiftClosings = shifts.map(sc => ({
+                id: sc.id, branchId: sc.branch_id || '', date: sc.shift_date || today(),
+                cashier: sc.cashier || '', cashIn: Number(sc.cash_in) || 0, cashOut: Number(sc.cash_out) || 0,
+                physicalCash: Number(sc.physical_cash) || 0, note: sc.note || ''
+            }));
+            S.save();
+            setSbStatus('live', '');
+            renderShell();
+            if (showToast) toast('Data terbaru berhasil ditarik (Pull) dari Supabase Cloud!');
+        } catch (err) {
+            const msg = err?.message || 'Gagal Pull dari Supabase';
+            setSbStatus('error', msg);
+            if (showToast) toast(`Pull gagal: ${msg}`, 'danger');
+        }
+    }
+
+    async function testSupabaseConnection() {
+        const urlEl = document.getElementById('sb-u');
+        const keyEl = document.getElementById('sb-k');
+        if (urlEl) localStorage.setItem('samasta_sb_url', urlEl.value.trim());
+        if (keyEl) localStorage.setItem('samasta_sb_key', keyEl.value.trim());
+        const ok = await initSupabase(true);
+        if (S.tab === 'manajemen' && S.sub.manajemen === 'data') renderShell();
+        return ok;
+    }
 
     /* =========================================================================
        UTILITIES & CALCULATION ENGINE
@@ -1609,6 +1138,16 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     };
     const daysBetween = (d1, d2) => (!d1 || !d2) ? 1 : Math.max(1, Math.round((new Date(d2) - new Date(d1)) / 86400000));
+    const diffMins = (t1, t2) => {
+        if (!t1 || !t2) return 0;
+        const [h1, m1] = t1.split(':').map(Number), [h2, m2] = t2.split(':').map(Number);
+        return (h2 * 60 + m2) - (h1 * 60 + m1);
+    };
+    const fmtDur = (t1, t2) => {
+        if (!t1 || !t2) return 'Aktif';
+        let m = diffMins(t1, t2); if (m < 0) m += 1440;
+        return `${Math.floor(m / 60)} jam ${m % 60} mnt`;
+    };
     const waLink = (phone, text) => {
         let d = String(phone || '').replace(/\D/g, '');
         if (d.startsWith('0')) d = '62' + d.slice(1);
@@ -1677,13 +1216,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         else { ft.innerHTML = ''; ft.classList.add('hidden'); }
         document.getElementById('modal-root').classList.remove('hidden');
     }
-    window.closeModal = () => {
-        document.getElementById('modal-root').classList.add('hidden');
-        if (SB._deferredRender && !SB.modalOpen()) {
-            SB._deferredRender = false;
-            renderShell();
-        }
-    };
+    window.closeModal = () => document.getElementById('modal-root').classList.add('hidden');
 
     function openSubModal(title, bodyHtml, footHtml = '') {
         document.getElementById('submodal-title').textContent = title;
@@ -1714,10 +1247,8 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             qty: Number(i.qty) || 1, price: Number(i.price) || 0,
             discType: i.discType || 'rp', discVal: Number(i.discVal) || 0
         }));
-        const id = genUUID();
         const inv = {
-            id,
-            invNo: 'INV-' + String(Date.now()).slice(-6),
+            id: 'INV-' + String(Date.now()).slice(-6),
             branchId: S.branch()?.id || '', ownerId: owner?.id || '', petId: pet?.id || '',
             customer: pet ? `${owner?.name || 'Pemilik'} (${pet.name})` : (owner?.name || 'Pelanggan Umum'),
             phone: owner?.phone || '', source, date: today(),
@@ -1729,8 +1260,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         Object.assign(inv, calcInvoiceTotals(inv));
         inv.balanceDue = inv.total;
         db.invoices.unshift(inv);
-        S.log('Nota Baru', `${inv.invNo} (${source}) — ${inv.customer}`);
-        SB.upsertInvoiceFull(inv);
+        S.log('Nota Baru', `${inv.id} (${source}) — ${inv.customer}`);
         return inv;
     }
 
@@ -1791,16 +1321,14 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
                 </button>
             `).join('')}
             <div class="rail-foot">
-                <button type="button" id="d-cloud-btn" class="cloud-badge" style="width:100%;" onclick="go('manajemen','data')">
-                    <span class="cloud-dot"></span>
-                    <span id="d-cloud-lbl">Mode Lokal</span>
+                <button type="button" class="sync-pill js-sync-pill ${S.sbStatus==='live'?'live':S.sbStatus==='error'?'err':''}" onclick="go('manajemen','data')" title="Status Sinkronisasi Cloud">
+                    ${S.sbStatus==='live'?'<span class="pulse-dot"></span><span>Cloud Live</span>':S.sbStatus==='error'?'<span>Cloud Error</span>':S.sbStatus==='connecting'?'<span>Menghubungkan...</span>':'<span>Mode Lokal</span>'}
                 </button>
                 <button type="button" class="btn btn-sm" style="width:100%;" onclick="openSpotlight()">${I.search}<span>Cari Cepat (Ctrl+K)</span></button>
                 <button type="button" id="d-theme-btn" class="btn btn-sm" style="width:100%;" onclick="toggleTheme()"></button>
             </div>
         `;
         applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
-        SB.updateBadgeUI();
 
         const mob = [
             { id: 'beranda', label: 'Beranda', icon: I.home, cnt: cQ },
@@ -1856,10 +1384,10 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             </div>`; return;
         }
         const pets = db.pets.filter(p => `${p.name} ${p.species} ${p.microchip} ${db.owners.find(o=>o.id===p.ownerId)?.name} ${db.owners.find(o=>o.id===p.ownerId)?.phone}`.toLowerCase().includes(term)).slice(0, 5);
-        const invs = db.invoices.filter(i => `${i.invNo||i.id} ${i.customer}`.toLowerCase().includes(term)).slice(0, 5);
+        const invs = db.invoices.filter(i => `${i.id} ${i.customer}`.toLowerCase().includes(term)).slice(0, 5);
         let h = '';
         pets.forEach(p => h += `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px;border:1px solid var(--border);border-radius:10px;"><div><strong>${esc(p.name)}</strong> <span class="muted">(${esc(p.species)})</span></div><button type="button" class="btn btn-sm btn-primary" onclick="closeModal();openPetProfile('${p.id}')">Profil</button></div>`);
-        invs.forEach(i => h += `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px;border:1px solid var(--border);border-radius:10px;"><div><span class="mono"><strong>${esc(i.invNo||i.id)}</strong></span> — ${esc(i.customer)}</div><button type="button" class="btn btn-sm btn-soft" onclick="closeModal();openInvoiceBuilder('${i.id}')">Buka</button></div>`);
+        invs.forEach(i => h += `<div style="display:flex;justify-content:space-between;align-items:center;padding:9px;border:1px solid var(--border);border-radius:10px;"><div><span class="mono"><strong>${esc(i.id)}</strong></span> — ${esc(i.customer)}</div><button type="button" class="btn btn-sm btn-soft" onclick="closeModal();openInvoiceBuilder('${i.id}')">Buka</button></div>`);
         res.innerHTML = h || `<p class="muted">Tidak ada hasil untuk "${esc(q)}".</p>`;
     };
     window.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSpotlight(); } });
@@ -1908,7 +1436,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
                 <div class="card" style="background:linear-gradient(135deg,var(--teal-soft),var(--lime-soft));border-color:var(--teal-border);">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                         <div><strong style="font-size:14px;">Panduan Persiapan Klinik (${pct}%)</strong><div class="muted">${checks.length - doneCnt} langkah lagi agar operasional berjalan optimal.</div></div>
-                        <button type="button" class="btn btn-sm" onclick="S.db.setupDismissed=true;S.save();SB.scheduleMetaSave();renderShell();">Sembunyikan</button>
+                        <button type="button" class="btn btn-sm" onclick="S.db.setupDismissed=true;S.save();renderShell();">Sembunyikan</button>
                     </div>
                     <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
                     <div style="display:flex;gap:7px;flex-wrap:wrap;">${checks.map(c => `<button type="button" class="btn btn-sm ${c.d ? 'btn-lime' : ''}" onclick="${c.a}">${c.d ? I.check : I.plus}<span>${c.l}</span></button>`).join('')}</div>
@@ -1967,16 +1495,13 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
     };
     window.routeQueue = (id) => {
         const q = S.db.queue.find(x => x.id === id); if (!q) return;
-        q.status = 'Diperiksa'; S.save(); SB.upsertVisit(q); S.selPetId = q.petId;
+        q.status = 'Diperiksa'; S.save(); S.selPetId = q.petId;
         if (q.dest === 'Rawat Inap Medis') { go('ranap', 'inap'); openAdmitModal(q.petId); }
         else if (q.dest === 'Pet Hotel') { go('ranap', 'hotel'); openHotelModal(q.petId); }
         else if (q.dest === 'Grooming') { go('ranap', 'grooming'); openGroomModal(q.petId); }
         else startSoap(q.petId);
     };
-    window.markQueueDone = (id) => {
-        const q = S.db.queue.find(x => x.id === id);
-        if (q) { q.status = q.status === 'Selesai' ? 'Menunggu' : 'Selesai'; S.save(); SB.upsertVisit(q); renderShell(); }
-    };
+    window.markQueueDone = (id) => { const q = S.db.queue.find(x => x.id === id); if (q) { q.status = q.status === 'Selesai' ? 'Menunggu' : 'Selesai'; S.save(); renderShell(); } };
 
     window.openQueueModal = (prePetId = '') => {
         const db = S.db;
@@ -1991,9 +1516,8 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-q" class="btn btn-orange">${I.check}<span>Masukkan Antrean</span></button>`);
         document.getElementById('f-q').onsubmit = (e) => {
             e.preventDefault();
-            const q = { id: genUUID(), branchId: S.branch()?.id||'', petId: document.getElementById('q-pet').value, date: today(), time: nowTime(), triage: document.getElementById('q-tri').value, dest: document.getElementById('q-dst').value, reason: document.getElementById('q-rs').value.trim(), status: 'Menunggu' };
-            db.queue.unshift(q);
-            S.save(); SB.upsertVisit(q); closeModal(); go('beranda'); toast('Pasien masuk ke antrean.');
+            db.queue.unshift({ id: 'Q-'+Date.now(), branchId: S.branch()?.id||'', petId: document.getElementById('q-pet').value, date: today(), time: nowTime(), triage: document.getElementById('q-tri').value, dest: document.getElementById('q-dst').value, reason: document.getElementById('q-rs').value.trim(), status: 'Menunggu' });
+            S.save(); closeModal(); go('beranda'); toast('Pasien masuk ke antrean.');
         };
     };
 
@@ -2059,26 +1583,13 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         document.getElementById('f-pet').onsubmit = (e) => {
             e.preventDefault();
             const f = document.getElementById('pt-ph')?.files?.[0];
-            const save = async (b64) => {
-                const photoUrl = b64 ? await SB.uploadMedia(b64, 'pets') : (pet?.photo || '');
+            const save = (b64) => {
                 let owId = ow?.id || document.getElementById('pt-ow-sel')?.value || '';
-                let ownerObj = null;
-                if (!owId) {
-                    owId = genUUID();
-                    ownerObj = { id: owId, name: document.getElementById('pt-own').value.trim(), phone: document.getElementById('pt-owp').value.trim(), address: document.getElementById('pt-owa').value.trim() };
-                    db.owners.unshift(ownerObj);
-                } else if (ow) {
-                    Object.assign(ow, { name: document.getElementById('pt-own').value.trim(), phone: document.getElementById('pt-owp').value.trim(), address: document.getElementById('pt-owa').value.trim() });
-                    ownerObj = ow;
-                }
-                const data = { ownerId: owId, name: document.getElementById('pt-nm').value.trim(), species: document.getElementById('pt-sp').value, breed: document.getElementById('pt-br').value.trim(), sex: document.getElementById('pt-sx').value, age: document.getElementById('pt-ag').value.trim(), weight: document.getElementById('pt-wt').value, microchip: document.getElementById('pt-mc').value.trim(), allergies: document.getElementById('pt-al').value.trim(), photo: photoUrl, vaccines: pet?.vaccines||[] };
-                let savedPet;
-                if (pet) { Object.assign(pet, data); savedPet = pet; }
-                else { savedPet = { id: genUUID(), ...data }; db.pets.unshift(savedPet); S.selPetId = savedPet.id; }
-                S.save();
-                if (ownerObj) SB.upsertOwner(ownerObj);
-                SB.upsertPet(savedPet);
-                closeModal(); renderShell(); toast('Data pasien disimpan.');
+                if (!owId) { owId = 'OW-'+Date.now(); db.owners.unshift({ id: owId, name: document.getElementById('pt-own').value.trim(), phone: document.getElementById('pt-owp').value.trim(), address: document.getElementById('pt-owa').value.trim() }); }
+                else if (ow) Object.assign(ow, { name: document.getElementById('pt-own').value.trim(), phone: document.getElementById('pt-owp').value.trim(), address: document.getElementById('pt-owa').value.trim() });
+                const data = { ownerId: owId, name: document.getElementById('pt-nm').value.trim(), species: document.getElementById('pt-sp').value, breed: document.getElementById('pt-br').value.trim(), sex: document.getElementById('pt-sx').value, age: document.getElementById('pt-ag').value.trim(), weight: document.getElementById('pt-wt').value, microchip: document.getElementById('pt-mc').value.trim(), allergies: document.getElementById('pt-al').value.trim(), photo: b64||pet?.photo||'', vaccines: pet?.vaccines||[] };
+                if (pet) Object.assign(pet, data); else { const np = { id: 'PET-'+Date.now(), ...data }; db.pets.unshift(np); S.selPetId = np.id; }
+                S.save(); closeModal(); renderShell(); toast('Data pasien disimpan.');
             };
             if (f) compressPhoto(f, 400, 0.78, 'image/jpeg', save); else save('');
         };
@@ -2086,7 +1597,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
 
     window.openPetProfile = (petId) => {
         const db = S.db, p = db.pets.find(x => x.id === petId); if (!p) return;
-        const vacs = p.vaccines || [], soaps = db.soaps.filter(s => s.petId === petId);
+        const ow = db.owners.find(o => o.id === p.ownerId), vacs = p.vaccines || [], soaps = db.soaps.filter(s => s.petId === petId);
         openModal(`Profil & Buku Vaksin — ${p.name}`, `
             ${p.allergies ? `<div style="background:var(--danger-soft);color:var(--danger);padding:9px 12px;border-radius:10px;font-weight:700;margin-bottom:10px;">Peringatan Alergi: ${esc(p.allergies)}</div>` : ''}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
@@ -2113,11 +1624,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         </form>`, `<button type="button" class="btn" onclick="openPetProfile('${petId}')">Batal</button><button type="submit" form="f-vac" class="btn btn-primary">Simpan</button>`);
         document.getElementById('f-vac').onsubmit = (e) => {
             e.preventDefault(); const p = S.db.pets.find(x => x.id === petId);
-            if (p) {
-                p.vaccines = p.vaccines || [];
-                p.vaccines.unshift({ type: document.getElementById('vc-t').value, name: document.getElementById('vc-n').value.trim(), date: document.getElementById('vc-d').value, nextDate: document.getElementById('vc-nx').value });
-                S.save(); SB.scheduleMetaSave(); toast('Vaksin tersimpan.'); openPetProfile(petId);
-            }
+            if (p) { p.vaccines = p.vaccines || []; p.vaccines.unshift({ type: document.getElementById('vc-t').value, name: document.getElementById('vc-n').value.trim(), date: document.getElementById('vc-d').value, nextDate: document.getElementById('vc-nx').value }); S.save(); toast('Vaksin tersimpan.'); openPetProfile(petId); }
         };
     };
 
@@ -2188,21 +1695,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         const s = document.getElementById('sp-s').value.trim(), a = document.getElementById('sp-a').value.trim(), p = document.getElementById('sp-p').value.trim();
         if (!s || !a || !p) { toast('Lengkapi Keluhan, Diagnosa & Tindakan.', 'warn'); return; }
         const petId = document.getElementById('sp-pet').value;
-        const vitals = {
-            wt: document.getElementById('sp-wt').value,
-            tp: document.getElementById('sp-tp').value,
-            hr: document.getElementById('sp-hr').value,
-            rr: document.getElementById('sp-rr').value,
-            mc: document.getElementById('sp-mc').value,
-            bcs: document.getElementById('sp-bcs').value
-        };
-        const soapObj = {
-            id: genUUID(), branchId: S.branch()?.id||'', petId, date: today(),
-            s, o: `BB ${vitals.wt||'-'}kg | T ${vitals.tp||'-'}°C | HR ${vitals.hr||'-'} | RR ${vitals.rr||'-'} | ${vitals.mc} | BCS ${vitals.bcs}`,
-            a, p, vitals, nextDate: document.getElementById('sp-nx').value, items: [...S.soapItems]
-        };
-        S.db.soaps.unshift(soapObj);
-        SB.upsertMedical(soapObj, 'soap');
+        S.db.soaps.unshift({ id: 'SOAP-'+Date.now(), branchId: S.branch()?.id||'', petId, date: today(), s, a, p, nextDate: document.getElementById('sp-nx').value, items: [...S.soapItems] });
         if (toInap) { const carried = [...S.soapItems]; S.soapItems = []; S.save(); go('ranap','inap'); openAdmitModal(petId, a, carried); }
         else { if (S.soapItems.length) createInvoice({ petId, source: 'Pemeriksaan SOAP', items: S.soapItems }); S.soapItems = []; S.save(); renderShell(); toast('SOAP disimpan & tagihan dikirim ke Kasir.'); }
     };
@@ -2222,12 +1715,9 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-lab" class="btn btn-primary">Simpan</button>`);
         document.getElementById('f-lab').onsubmit = (e) => {
             e.preventDefault(); const f = document.getElementById('lb-ph')?.files?.[0];
-            const save = async (b64) => {
-                const photoUrl = b64 ? await SB.uploadMedia(b64, 'labs') : '';
+            const save = (b64) => {
                 const pid = document.getElementById('lb-p').value, tp = document.getElementById('lb-t').value, fee = Number(document.getElementById('lb-f').value)||0;
-                const labObj = { id: genUUID(), petId: pid, date: today(), type: tp, status: document.getElementById('lb-s').value, findings: document.getElementById('lb-n').value.trim(), photo: photoUrl, fee };
-                S.db.labs.unshift(labObj);
-                SB.upsertMedical(labObj, 'lab');
+                S.db.labs.unshift({ id: 'LAB-'+Date.now(), petId: pid, date: today(), type: tp, status: document.getElementById('lb-s').value, findings: document.getElementById('lb-n').value.trim(), photo: b64||'', fee });
                 if (fee > 0) createInvoice({ petId: pid, source: 'Lab & Radiologi', items: [{ name: `Pemeriksaan ${tp}`, category: 'Lab & Bedah', qty: 1, price: fee }] });
                 S.save(); closeModal(); renderShell(); toast('Hasil lab tersimpan.');
             };
@@ -2249,9 +1739,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-bd" class="btn btn-primary">Simpan</button>`);
         document.getElementById('f-bd').onsubmit = (e) => {
             e.preventDefault(); const pid = document.getElementById('bd-p').value, pr = document.getElementById('bd-pr').value.trim(), fee = Number(document.getElementById('bd-f').value)||0;
-            const opObj = { id: genUUID(), petId: pid, date: today(), procedure: pr, anesthesia: document.getElementById('bd-an').value.trim(), notes: document.getElementById('bd-n').value.trim(), fee };
-            S.db.surgeries.unshift(opObj);
-            SB.upsertMedical(opObj, 'surgery');
+            S.db.surgeries.unshift({ id: 'OP-'+Date.now(), petId: pid, date: today(), procedure: pr, anesthesia: document.getElementById('bd-an').value.trim(), notes: document.getElementById('bd-n').value.trim(), fee });
             if (fee > 0) createInvoice({ petId: pid, source: 'Bedah', items: [{ name: `Operasi: ${pr}`, category: 'Lab & Bedah', qty: 1, price: fee }] });
             S.save(); closeModal(); renderShell(); toast('Catatan bedah tersimpan.');
         };
@@ -2307,17 +1795,14 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             <label class="field">Diagnosa *<input type="text" id="ad-d" required value="${esc(preDiag)}"></label>
         </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-adm" class="btn btn-primary">Simpan</button>`);
         document.getElementById('f-adm').onsubmit = (e) => {
-            e.preventDefault();
-            const obj = { id: genUUID(), petId:document.getElementById('ad-p').value, zone:document.getElementById('ad-z').value, cage:document.getElementById('ad-c').value.trim(), admitDate:today(), dailyRate:Number(document.getElementById('ad-r').value)||0, diagnosis:document.getElementById('ad-d').value.trim(), status:'Dirawat', flows:[], extraItems:carried };
-            S.db.inpatients.unshift(obj);
-            S.save(); SB.upsertStay(obj, 'rawat_inap'); closeModal(); renderShell(); toast('Pasien masuk Rawat Inap.');
+            e.preventDefault(); S.db.inpatients.unshift({ id:'INP-'+Date.now(), petId:document.getElementById('ad-p').value, zone:document.getElementById('ad-z').value, cage:document.getElementById('ad-c').value.trim(), admitDate:today(), dailyRate:Number(document.getElementById('ad-r').value)||0, diagnosis:document.getElementById('ad-d').value.trim(), status:'Dirawat', flows:[], extraItems:carried });
+            S.save(); closeModal(); renderShell(); toast('Pasien masuk Rawat Inap.');
         };
     };
     window.waInap = (id) => { const s = S.db.inpatients.find(x => x.id === id), p = S.db.pets.find(x => x.id === s?.petId), ow = p ? S.db.owners.find(o => o.id === p.ownerId) : null; openWA(ow?.phone, `*UPDATE RAWAT INAP*\n*${S.db.clinic.name}*\nPasien: *${p?.name||'-'}* (${s?.zone}) dalam pengawasan tim medis.`); };
     window.dischargeInap = async (id) => {
         if (!(await askConfirm('Pulangkan Pasien', 'Kirim rincian biaya rawat inap ke Kasir?', 'Pulangkan & Tagih'))) return;
         const s = S.db.inpatients.find(x => x.id === id); if (!s) return; s.status = 'Pulang';
-        SB.upsertStay(s, 'rawat_inap');
         const d = daysBetween(s.admitDate, today());
         createInvoice({ petId: s.petId, source: 'Rawat Inap Medis', items: [{ name: `Rawat Inap ${s.zone} (${s.cage})`, category: 'Rawat Inap', qty: d, price: s.dailyRate }, ...(s.extraItems||[])] });
         S.save(); go('kasir','pos'); toast('Tagihan Rawat Inap dikirim ke Kasir.');
@@ -2337,20 +1822,18 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-ht" class="btn btn-primary">Check-in</button>`);
         document.getElementById('f-ht').onsubmit = (e) => {
             e.preventDefault(); if (!document.getElementById('ht-ok').checked) { toast('Arahkan hewan sakit ke Poli Medis.', 'warn'); return; }
-            const obj = { id: genUUID(), petId:document.getElementById('ht-p').value, roomCode:document.getElementById('ht-c').value.trim(), roomClass:document.getElementById('ht-cl').value, nights:Number(document.getElementById('ht-ng').value)||1, nightlyRate:Number(document.getElementById('ht-rt').value)||0, status:'Check-In', logs:[] };
-            S.db.hotels.unshift(obj);
-            S.save(); SB.upsertStay(obj, 'pet_hotel'); closeModal(); renderShell(); toast('Check-in Pet Hotel berhasil.');
+            S.db.hotels.unshift({ id:'HTL-'+Date.now(), petId:document.getElementById('ht-p').value, roomCode:document.getElementById('ht-c').value.trim(), roomClass:document.getElementById('ht-cl').value, nights:Number(document.getElementById('ht-ng').value)||1, nightlyRate:Number(document.getElementById('ht-rt').value)||0, status:'Check-In', logs:[] });
+            S.save(); closeModal(); renderShell(); toast('Check-in Pet Hotel berhasil.');
         };
     };
     window.escalateHotel = async (id) => {
         if (!(await askConfirm('Eskalasi Medis', 'Alihkan hewan ke Poli Medis?', 'Ya, Alihkan', true))) return;
         const h = S.db.hotels.find(x => x.id === id); if (!h) return; h.status = 'Eskalasi Medis';
-        S.save(); SB.upsertStay(h, 'pet_hotel'); startSoap(h.petId); toast('Dialihkan ke Poli Medis.');
+        S.save(); startSoap(h.petId); toast('Dialihkan ke Poli Medis.');
     };
     window.checkoutHotel = async (id) => {
         if (!(await askConfirm('Check-out Pet Hotel', 'Kirim tagihan Pet Hotel ke Kasir?'))) return;
         const h = S.db.hotels.find(x => x.id === id); if (!h) return; h.status = 'Selesai';
-        SB.upsertStay(h, 'pet_hotel');
         createInvoice({ petId: h.petId, source: 'Pet Hotel', items: [{ name: `Pet Hotel ${h.roomClass} (${h.roomCode})`, category: 'Pet Hotel', qty: h.nights, price: h.nightlyRate }] });
         S.save(); go('kasir','pos'); toast('Tagihan Pet Hotel dikirim ke Kasir.');
     };
@@ -2360,7 +1843,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         el.innerHTML = `<div class="card"><div class="card-hd"><h3>Grooming, Spa & Transport (${db.groomings.length})</h3><button type="button" class="btn btn-primary" onclick="openGroomModal()">${I.plus}<span>Order Grooming</span></button></div>
             ${db.groomings.length ? `<div class="g2">${db.groomings.map(g=>{ const ci = steps.indexOf(g.status); const nx = steps[Math.min(ci+1,5)]; return `<div style="border:1px solid var(--border);border-radius:12px;padding:12px;"><strong>${esc(db.pets.find(p=>p.id===g.petId)?.name||'-')} — ${esc(g.service)}</strong> <span class="mono">${rp(g.price)}</span>
                 <div class="stepper">${steps.map((st,i)=>`<div class="step-node ${i<=ci?'done':''}"><div class="step-bar"></div>${st.split(' ')[0]}</div>`).join('')}</div>
-                <div style="display:flex;gap:5px;flex-wrap:wrap;">${g.status!=='Selesai'?`<button type="button" class="btn btn-sm" onclick="const x=S.db.groomings.find(z=>z.id==='${g.id}');x.status='${nx}';S.save();SB.scheduleMetaSave();renderShell();">→ ${nx}</button>`:''}<button type="button" class="btn btn-sm btn-primary" onclick="billGroom('${g.id}')">Kirim ke Kasir</button></div></div>`; }).join('')}</div>` : `<div class="empty"><div class="empty-ico">${I.paw}</div><h4>Belum Ada Order Grooming</h4><button type="button" class="btn btn-primary" onclick="openGroomModal()">Order Grooming</button></div>`}</div>`;
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">${g.status!=='Selesai'?`<button type="button" class="btn btn-sm" onclick="const x=S.db.groomings.find(z=>z.id==='${g.id}');x.status='${nx}';S.save();renderShell();">→ ${nx}</button>`:''}<button type="button" class="btn btn-sm btn-primary" onclick="billGroom('${g.id}')">Kirim ke Kasir</button></div></div>`; }).join('')}</div>` : `<div class="empty"><div class="empty-ico">${I.paw}</div><h4>Belum Ada Order Grooming</h4><button type="button" class="btn btn-primary" onclick="openGroomModal()">Order Grooming</button></div>`}</div>`;
     }
     window.openGroomModal = (prePetId = '') => {
         if (!S.db.pets.length) { openPetModal(); return; }
@@ -2368,13 +1851,12 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             <div class="g2" style="gap:10px;"><label class="field">Paket *<input type="text" id="gm-s" required placeholder="Mandi Lengkap"></label><label class="field">Tarif (Rp)<input type="number" id="gm-pr" value="75000" min="0"></label></div></form>`,
             `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-gm" class="btn btn-primary">Simpan</button>`);
         document.getElementById('f-gm').onsubmit = (e) => {
-            e.preventDefault(); S.db.groomings.unshift({ id: genUUID(), petId:document.getElementById('gm-p').value, service:document.getElementById('gm-s').value.trim(), price:Number(document.getElementById('gm-pr').value)||0, status:'Antre', date:today() });
-            S.save(); SB.scheduleMetaSave(); closeModal(); renderShell(); toast('Order grooming tersimpan.');
+            e.preventDefault(); S.db.groomings.unshift({ id:'GRM-'+Date.now(), petId:document.getElementById('gm-p').value, service:document.getElementById('gm-s').value.trim(), price:Number(document.getElementById('gm-pr').value)||0, status:'Antre', date:today() });
+            S.save(); closeModal(); renderShell(); toast('Order grooming tersimpan.');
         };
     };
     window.billGroom = (id) => {
         const g = S.db.groomings.find(x => x.id === id); if (!g) return; g.status = 'Selesai';
-        SB.scheduleMetaSave();
         createInvoice({ petId: g.petId, source: 'Grooming', items: [{ name: `Grooming: ${g.service}`, category: 'Grooming', qty: 1, price: g.price }] });
         S.save(); go('kasir','pos'); toast('Tagihan Grooming dikirim ke Kasir.');
     };
@@ -2416,7 +1898,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
                 return `<div class="card card-hover" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;">
                     <div>
                         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                            <span class="mono"><strong>${esc(inv.invNo||inv.id)}</strong></span>
+                            <span class="mono"><strong>${esc(inv.id)}</strong></span>
                             <span class="pill ${stCls}">${esc(inv.status)}</span>
                             <span class="pill p-teal">${esc(inv.source)}</span>
                             ${inv.totalSavings > 0 ? `<span class="pill p-orange">Hemat ${rp(inv.totalSavings)}</span>` : ''}
@@ -2441,8 +1923,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         const p = prePetId ? db.pets.find(x => x.id === prePetId) : null;
         const ow = p ? db.owners.find(o => o.id === p.ownerId) : null;
         const inv = {
-            id: genUUID(),
-            invNo: 'INV-' + String(Date.now()).slice(-6),
+            id: 'INV-' + String(Date.now()).slice(-6),
             branchId: S.branch()?.id || '', ownerId: ow?.id || '', petId: p?.id || '',
             customer: p ? `${ow?.name||''} (${p.name})` : 'Pelanggan Umum', phone: ow?.phone || '',
             source: 'Kasir / Retail', date: today(), items: [],
@@ -2533,7 +2014,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         const inv = S.db.invoices.find(x => x.id === invId); if (!inv) return;
         S.posDraft = JSON.parse(JSON.stringify(inv));
         if (!S.posDraft.payments || !S.posDraft.payments.length) S.posDraft.payments = [{ method: 'Tunai', amount: 0 }];
-        openModal(`Kasir & Diskon — ${inv.invNo||inv.id}`, `<div id="pos-b-root"></div>`,
+        openModal(`Kasir & Diskon — ${inv.id}`, `<div id="pos-b-root"></div>`,
             `<button type="button" class="btn" onclick="savePosDraft()">Simpan Belum Lunas</button>
              <button type="button" class="btn btn-lime btn-lg" onclick="finalizePos()">${I.check}<span>Selesaikan & Bayar</span></button>`, true);
         renderPosBuilderBody();
@@ -2695,9 +2176,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         if (idx >= 0) {
             const t = calcInvoiceTotals(d);
             Object.assign(d, t, { balanceDue: Math.max(0, t.total - (d.dpUsed||0)), status: 'Belum Lunas' });
-            S.db.invoices[idx] = d;
-            S.save();
-            SB.upsertInvoiceFull(d);
+            S.db.invoices[idx] = d; S.save();
         }
         closeModal(); renderShell(); toast('Draf nota disimpan.');
     };
@@ -2705,47 +2184,16 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
     window.finalizePos = () => {
         const d = S.posDraft, db = S.db;
         if (!d.items.length) { toast('Tambahkan minimal 1 item ke nota.', 'warn'); return; }
-        const t = calcInvoiceTotals(d);
-        const availDp = ownerAvailableDP(d.ownerId);
-        const dpUse = Math.min(availDp, Math.max(0, Number(d.dpUsed) || 0));
-        const needPay = Math.max(0, t.total - dpUse);
-        const refundPaid = Math.max(0, dpUse - t.total);
+        const t = calcInvoiceTotals(d), dpUse = Math.min(ownerAvailableDP(d.ownerId), Math.max(0, Number(d.dpUsed) || 0));
+        const needPay = Math.max(0, t.total - dpUse), refundPaid = Math.max(0, dpUse - t.total);
         const paidSum = (d.payments || []).reduce((s, p) => s + (Number(p.amount) || 0), 0);
 
-        // Allocate DP consumption FIFO
-        if (d.ownerId && dpUse > 0) {
-            let remUse = dpUse;
-            const ownerDeps = db.deposits.filter(dep => dep.ownerId === d.ownerId).slice().reverse();
-            ownerDeps.forEach(dep => {
-                if (remUse <= 0) return;
-                const avail = Math.max(0, dep.amount - dep.usedAmount - dep.refundedAmount);
-                const take = Math.min(avail, remUse);
-                dep.usedAmount += take;
-                remUse -= take;
-            });
-            SB.insertDepositLedger({ ownerId: d.ownerId, invoiceId: d.id, txType: 'deposit_use', amount: dpUse, method: 'DP', note: `Potong DP ${d.invNo||d.id}` });
-        }
-        if (d.ownerId && refundPaid > 0) {
-            let remRef = refundPaid;
-            const ownerDeps = db.deposits.filter(dep => dep.ownerId === d.ownerId).slice().reverse();
-            ownerDeps.forEach(dep => {
-                if (remRef <= 0) return;
-                const avail = Math.max(0, dep.amount - dep.usedAmount - dep.refundedAmount);
-                const take = Math.min(avail, remRef);
-                dep.refundedAmount += take;
-                remRef -= take;
-            });
-            SB.insertDepositLedger({ ownerId: d.ownerId, invoiceId: d.id, txType: 'refund_out', amount: refundPaid, method: 'Tunai', note: `Refund kelebihan DP ${d.invNo||d.id}` });
-        }
-
-        // Deduct catalog stock
         d.items.forEach(it => {
             if (it.catId) {
                 const c = db.catalog.find(x => x.id === it.catId);
                 if (c && c.trackStock) {
                     c.stock = Math.max(0, (Number(c.stock)||0) - it.qty);
-                    db.stockLogs.unshift({ id:'STK-'+Date.now()+Math.random(), date:today(), itemId:c.id, itemName:c.name, delta:-it.qty, reason:`Nota ${d.invNo||d.id}` });
-                    SB.upsertCatalog(c);
+                    db.stockLogs.unshift({ id:'STK-'+Date.now()+Math.random(), date:today(), itemId:c.id, itemName:c.name, delta:-it.qty, reason:`Nota ${d.id}` });
                 }
             }
         });
@@ -2754,25 +2202,20 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         Object.assign(d, t, { dpUsed: dpUse, refundPaid, balanceDue: 0, changeAmt: Math.max(0, paidSum - needPay), payDetail, status: 'Lunas', date: today() });
         const idx = db.invoices.findIndex(x => x.id === d.id);
         if (idx >= 0) db.invoices[idx] = d;
-        SB.upsertInvoiceFull(d);
 
         if (needPay > 0) {
-            const cbIn = { id: genUUID(), branchId:S.branch()?.id||'', date:today(), type:'IN', category:'Pembayaran Nota', method:d.payments[0]?.method||'Tunai', amount:needPay, refInvoiceId: d.id, note:`${d.invNo||d.id} — ${d.customer}` };
-            db.cashbook.unshift(cbIn);
-            SB.insertCashbook(cbIn);
+            db.cashbook.unshift({ id:'CB-'+Date.now(), branchId:S.branch()?.id||'', date:today(), type:'IN', category:'Pembayaran Nota', method:d.payments[0]?.method||'Tunai', amount:needPay, note:`${d.id} — ${d.customer}` });
         }
         if (refundPaid > 0) {
-            const cbOut = { id: genUUID(), branchId:S.branch()?.id||'', date:today(), type:'OUT', category:'Refund DP', method:'Tunai', amount:refundPaid, refInvoiceId: d.id, note:`Refund ${d.invNo||d.id}` };
-            db.cashbook.unshift(cbOut);
-            SB.insertCashbook(cbOut);
+            db.cashbook.unshift({ id:'CB-'+(Date.now()+1), branchId:S.branch()?.id||'', date:today(), type:'OUT', category:'Refund DP', method:'Tunai', amount:refundPaid, note:`Refund ${d.id}` });
         }
-        S.log('Nota Lunas', `${d.invNo||d.id} Total ${rp(d.total)} (Hemat ${rp(d.totalSavings)})`);
-        S.save(); SB.scheduleMetaSave(); renderShell();
+        S.log('Nota Lunas', `${d.id} Total ${rp(d.total)} (Hemat ${rp(d.totalSavings)})`);
+        S.save(); renderShell();
 
-        openModal(`Pembayaran Berhasil — ${d.invNo||d.id}`, `
+        openModal(`Pembayaran Berhasil — ${d.id}`, `
             <div style="text-align:center;padding:8px 0 14px;">
                 <svg class="check-svg" width="64" height="64" viewBox="0 0 64 64" style="margin:0 auto 10px;"><circle cx="32" cy="32" r="28" fill="#F1F9E6" stroke="#96CD4E" stroke-width="3"/><path d="M20 33l8 8 16-18" fill="none" stroke="#71AA2C" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <h3>Nota ${esc(d.invNo||d.id)} Lunas!</h3>
+                <h3>Nota ${esc(d.id)} Lunas!</h3>
                 <p class="muted">Grand Total: <strong>${rp(d.total)}</strong>${d.totalSavings>0?` • <span style="color:var(--orange-dark);font-weight:700;">Hemat ${rp(d.totalSavings)}</span>`:''}</p>
             </div>
             <div class="g2" style="gap:8px;">
@@ -2789,15 +2232,15 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
        ========================================================================= */
     window.outInv = (id, fmt) => {
         const db = S.db, inv = db.invoices.find(x => x.id === id); if (!inv) return;
-        const br = S.branch(), no = inv.invNo || inv.id;
+        const br = S.branch();
         if (fmt === 'wa') {
             const lines = inv.items.map(i => `• ${i.name} x${i.qty} = ${rp(i.qty*i.price - calcItemDiscAmt(i))}${calcItemDiscAmt(i)>0?` (disc -${rp(calcItemDiscAmt(i))})`:''}`).join('\n');
-            openWA(inv.phone, `*KWITANSI SAMASTA VET*\n*${db.clinic.name}*${br?` (${br.name})`:''}\nNota: *${no}* | ${inv.date}\nPelanggan: *${inv.customer}*\n---\n${lines}\n---\nSubtotal: ${rp(inv.subtotal)}${inv.totalSavings>0?`\n*Total Hemat: -${rp(inv.totalSavings)}*`:''}\n*Grand Total: ${rp(inv.total)}*\nMetode: ${inv.payDetail}\n_${db.clinic.footer}_`);
+            openWA(inv.phone, `*KWITANSI SAMASTA VET*\n*${db.clinic.name}*${br?` (${br.name})`:''}\nNota: *${inv.id}* | ${inv.date}\nPelanggan: *${inv.customer}*\n---\n${lines}\n---\nSubtotal: ${rp(inv.subtotal)}${inv.totalSavings>0?`\n*Total Hemat: -${rp(inv.totalSavings)}*`:''}\n*Grand Total: ${rp(inv.total)}*\nMetode: ${inv.payDetail}\n_${db.clinic.footer}_`);
             return;
         }
         if (fmt === 'png') {
             drawCanvasDoc({
-                title: `KWITANSI PEMBAYARAN — ${no}`,
+                title: `KWITANSI PEMBAYARAN — ${inv.id}`,
                 stamp: inv.status.toUpperCase(),
                 lines: [
                     `Tanggal   : ${inv.date}`,
@@ -2810,7 +2253,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
                     ...(inv.totalSavings > 0 ? [`Total Hemat  : -${rp(inv.totalSavings)}`] : []),
                     `Grand Total  : ${rp(inv.total)}`
                 ],
-                filename: `Kwitansi-SamastaVet-${no}.png`
+                filename: `Kwitansi-SamastaVet-${inv.id}.png`
             });
             return;
         }
@@ -2818,7 +2261,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         if (fmt === 'thermal') {
             ps.innerHTML = `<div style="max-width:280px;margin:auto;font-family:monospace;font-size:12px;">
                 <div style="text-align:center;border-bottom:1px dashed #333;padding-bottom:6px;margin-bottom:6px;"><strong>${esc(db.clinic.name)}</strong><br>${br?esc(br.name):''}</div>
-                Nota: ${esc(no)} | ${esc(inv.date)}<br>Klien: ${esc(inv.customer)}<hr style="border-top:1px dashed #333;margin:5px 0;">
+                Nota: ${esc(inv.id)} | ${esc(inv.date)}<br>Klien: ${esc(inv.customer)}<hr style="border-top:1px dashed #333;margin:5px 0;">
                 ${inv.items.map(i=>`<div style="display:flex;justify-content:space-between;"><span>${esc(i.name)} x${i.qty}</span><span>${rp(i.qty*i.price-calcItemDiscAmt(i))}</span></div>`).join('')}
                 <hr style="border-top:1px dashed #333;margin:5px 0;">
                 ${inv.totalSavings>0?`<div style="display:flex;justify-content:space-between;"><span>Total Hemat</span><span>-${rp(inv.totalSavings)}</span></div>`:''}
@@ -2826,7 +2269,7 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
                 <div style="text-align:center;margin-top:10px;font-size:10px;">${esc(db.clinic.footer)}</div></div>`;
         } else {
             ps.innerHTML = `<div style="max-width:680px;margin:auto;font-family:sans-serif;"><div style="height:6px;background:linear-gradient(90deg,#5DB3BA,#96CD4E,#FDE1C3,#F6921E);margin-bottom:12px;"></div>
-                <div style="display:flex;justify-content:space-between;"><div><h2 style="margin:0;">${esc(db.clinic.name)}</h2><div style="font-size:12px;color:#566A7D;">${br?`${esc(br.name)} — ${esc(br.address)}`:''}</div></div><div style="text-align:right;"><strong>INVOICE A4</strong><br>${esc(no)}</div></div>
+                <div style="display:flex;justify-content:space-between;"><div><h2 style="margin:0;">${esc(db.clinic.name)}</h2><div style="font-size:12px;color:#566A7D;">${br?`${esc(br.name)} — ${esc(br.address)}`:''}</div></div><div style="text-align:right;"><strong>INVOICE A4</strong><br>${esc(inv.id)}</div></div>
                 <table style="width:100%;border-collapse:collapse;margin:14px 0;"><thead><tr style="background:#E9F6F7;"><th style="padding:7px;text-align:left;">Item</th><th>Qty</th><th style="text-align:right;">Harga</th><th style="text-align:right;">Diskon</th><th style="text-align:right;">Subtotal</th></tr></thead>
                 <tbody>${inv.items.map(i=>`<tr><td style="padding:7px;border-bottom:1px solid #ddd;">${esc(i.name)}</td><td style="text-align:center;border-bottom:1px solid #ddd;">${i.qty}</td><td style="text-align:right;border-bottom:1px solid #ddd;">${rp(i.price)}</td><td style="text-align:right;border-bottom:1px solid #ddd;">${rp(calcItemDiscAmt(i))}</td><td style="text-align:right;border-bottom:1px solid #ddd;">${rp(i.qty*i.price-calcItemDiscAmt(i))}</td></tr>`).join('')}</tbody></table>
                 <div style="text-align:right;">${inv.totalSavings>0?`<div style="color:#D97706;">Total Hemat: -${rp(inv.totalSavings)}</div>`:''}<strong>Grand Total: ${rp(inv.total)}</strong></div></div>`;
@@ -2859,12 +2302,8 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
     /* 5B. DEPOSIT & REFUND */
     function renderDP(el) {
         const db = S.db;
-        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Deposit (DP) & Refund (${db.deposits.length})</h3>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-sm btn-danger" onclick="openRefundDpModal()">Refund DP</button>
-                <button type="button" class="btn btn-primary" onclick="openDpModal()">${I.plus}<span>Terima Deposit / DP</span></button>
-            </div></div>
-            ${db.deposits.length ? `<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Pemilik</th><th>Masuk</th><th>Terpakai</th><th>Refund</th><th>Sisa</th></tr></thead><tbody>${db.deposits.map(d=>`<tr><td class="mono">${esc(d.dpNo||d.id.slice(0,8))}</td><td>${esc(db.owners.find(o=>o.id===d.ownerId)?.name||'-')}</td><td class="mono">${rp(d.amount)}</td><td class="mono">${rp(d.usedAmount)}</td><td class="mono">${rp(d.refundedAmount)}</td><td><span class="pill p-lime">${rp(Math.max(0,d.amount-d.usedAmount-d.refundedAmount))}</span></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><div class="empty-ico">${I.wallet}</div><h4>Belum Ada Deposit (DP)</h4><button type="button" class="btn btn-primary" onclick="openDpModal()">Terima DP Pertama</button></div>`}</div>`;
+        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Deposit (DP) & Refund (${db.deposits.length})</h3><button type="button" class="btn btn-primary" onclick="openDpModal()">${I.plus}<span>Terima Deposit / DP</span></button></div>
+            ${db.deposits.length ? `<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>Pemilik</th><th>Masuk</th><th>Terpakai</th><th>Sisa</th></tr></thead><tbody>${db.deposits.map(d=>`<tr><td class="mono">${d.id}</td><td>${esc(db.owners.find(o=>o.id===d.ownerId)?.name||'-')}</td><td class="mono">${rp(d.amount)}</td><td class="mono">${rp(d.usedAmount)}</td><td><span class="pill p-lime">${rp(Math.max(0,d.amount-d.usedAmount-d.refundedAmount))}</span></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><div class="empty-ico">${I.wallet}</div><h4>Belum Ada Deposit (DP)</h4><button type="button" class="btn btn-primary" onclick="openDpModal()">Terima DP Pertama</button></div>`}</div>`;
     }
     window.openDpModal = () => {
         if (!S.db.pets.length) { toast('Daftarkan pasien dulu.', 'warn'); return; }
@@ -2873,46 +2312,10 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
             <label class="field">Keterangan *<input type="text" id="dp-n" required placeholder="DP Rawat Inap / Hotel"></label></form>`,
             `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-dp" class="btn btn-primary">Simpan DP</button>`);
         document.getElementById('f-dp').onsubmit = (e) => {
-            e.preventDefault();
-            const sel = document.getElementById('dp-p'), amt = Number(document.getElementById('dp-a').value)||0;
-            const ownerId = sel.options[sel.selectedIndex].dataset.ow, method = document.getElementById('dp-m').value, note = document.getElementById('dp-n').value.trim();
-            const dpId = genUUID(), dpNo = 'DP-'+String(Date.now()).slice(-6);
-            S.db.deposits.unshift({ id: dpId, dpNo, ownerId, petId:sel.value, date:today(), amount:amt, usedAmount:0, refundedAmount:0, method, note });
-            SB.insertDepositLedger({ id: dpId, ownerId, txType: 'deposit_in', amount: amt, method, note });
-            const cb = { id: genUUID(), branchId:S.branch()?.id||'', date:today(), type:'IN', category:'Masuk DP', method, amount:amt, note: `${dpNo} — ${note}` };
-            S.db.cashbook.unshift(cb);
-            SB.insertCashbook(cb);
+            e.preventDefault(); const sel = document.getElementById('dp-p'), amt = Number(document.getElementById('dp-a').value)||0, id = 'DP-'+String(Date.now()).slice(-6);
+            S.db.deposits.unshift({ id, ownerId:sel.options[sel.selectedIndex].dataset.ow, petId:sel.value, date:today(), amount:amt, usedAmount:0, refundedAmount:0, method:document.getElementById('dp-m').value, note:document.getElementById('dp-n').value.trim() });
+            S.db.cashbook.unshift({ id:'CB-'+Date.now(), branchId:S.branch()?.id||'', date:today(), type:'IN', category:'Masuk DP', method:document.getElementById('dp-m').value, amount:amt, note:id });
             S.save(); closeModal(); renderShell(); toast('DP tersimpan.');
-        };
-    };
-    window.openRefundDpModal = () => {
-        const ownersWithDp = S.db.owners.filter(o => ownerAvailableDP(o.id) > 0);
-        if (!ownersWithDp.length) { toast('Tidak ada pemilik dengan saldo DP aktif.', 'warn'); return; }
-        openModal('Refund Saldo Deposit / DP', `<form id="f-rf">
-            <label class="field">Pemilik<select id="rf-ow">${ownersWithDp.map(o=>`<option value="${o.id}">${esc(o.name)} — Sisa ${rp(ownerAvailableDP(o.id))}</option>`).join('')}</select></label>
-            <div class="g2" style="gap:10px;"><label class="field">Nominal Refund (Rp)<input type="number" id="rf-a" required min="1000"></label><label class="field">Metode<select id="rf-m"><option>Tunai</option><option>Transfer Bank</option></select></label></div>
-            <label class="field">Alasan / Keterangan *<input type="text" id="rf-n" required placeholder="Batal rawat inap / kembali sisa"></label>
-        </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-rf" class="btn btn-danger">Proses Refund</button>`);
-        document.getElementById('f-rf').onsubmit = (e) => {
-            e.preventDefault();
-            const ownerId = document.getElementById('rf-ow').value;
-            const avail = ownerAvailableDP(ownerId);
-            const amt = Math.min(avail, Number(document.getElementById('rf-a').value) || 0);
-            const method = document.getElementById('rf-m').value;
-            const note = document.getElementById('rf-n').value.trim();
-            if (amt <= 0) { toast('Nominal tidak valid.', 'warn'); return; }
-            let rem = amt;
-            S.db.deposits.filter(d => d.ownerId === ownerId).slice().reverse().forEach(d => {
-                if (rem <= 0) return;
-                const a = Math.max(0, d.amount - d.usedAmount - d.refundedAmount);
-                const take = Math.min(a, rem);
-                d.refundedAmount += take; rem -= take;
-            });
-            SB.insertDepositLedger({ ownerId, txType: 'refund_out', amount: amt, method, note });
-            const cb = { id: genUUID(), branchId:S.branch()?.id||'', date:today(), type:'OUT', category:'Refund DP', method, amount:amt, note };
-            S.db.cashbook.unshift(cb);
-            SB.insertCashbook(cb);
-            S.save(); closeModal(); renderShell(); toast('Refund DP berhasil dicatat.');
         };
     };
 
@@ -2921,4 +2324,244 @@ create policy "Allow all satuaria_meta" on satuaria_meta for all using (true) wi
         const db = S.db, t = today(), rows = db.cashbook.filter(c => c.date === t);
         const masuk = rows.filter(c => c.type === 'IN').reduce((s, c) => s + Number(c.amount), 0);
         const keluar = rows.filter(c => c.type === 'OUT').reduce((s, c) => s + Number(c.amount), 0);
-        el.innerHTML = `<div class="g3" style="margin-bottom:14px;"><div class="kpi k-lime"><div class="kpi-lbl">Kas Masuk</div><div class="
+        const shifts = db.shiftClosings || [];
+        el.innerHTML = `<div class="g3" style="margin-bottom:14px;"><div class="kpi k-lime"><div class="kpi-lbl">Kas Masuk</div><div class="kpi-val">${rp(masuk)}</div></div><div class="kpi k-orange"><div class="kpi-lbl">Kas Keluar</div><div class="kpi-val">${rp(keluar)}</div></div><div class="kpi"><div class="kpi-lbl">Kas Bersih</div><div class="kpi-val">${rp(masuk-keluar)}</div></div></div>
+            <div class="card"><div class="card-hd"><h3>Buku Kas Harian (${t})</h3>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm btn-soft" onclick="openShiftModal(${masuk},${keluar})">Tutup Kasir Shift</button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="openExpModal()">+ Pengeluaran</button>
+                </div>
+            </div>
+            ${db.cashbook.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Metode</th><th>Nominal</th></tr></thead><tbody>${db.cashbook.map(c=>`<tr><td class="mono">${c.date}</td><td><span class="pill ${c.type==='IN'?'p-lime':'p-danger'}">${c.type}</span></td><td>${esc(c.category)}</td><td>${esc(c.method)}</td><td class="mono"><strong>${c.type==='IN'?'+':'-'}${rp(c.amount)}</strong></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Belum ada arus kas.</p>'}</div>
+            <div class="card"><div class="card-hd"><h3>Riwayat Tutup Kasir Shift (${shifts.length})</h3></div>
+            ${shifts.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tanggal</th><th>Kasir</th><th>Kas Masuk</th><th>Kas Keluar</th><th>Uang Fisik</th><th>Catatan</th></tr></thead><tbody>${shifts.map(sc=>`<tr><td class="mono">${sc.date}</td><td><strong>${esc(sc.cashier||'-')}</strong></td><td class="mono">${rp(sc.cashIn)}</td><td class="mono">${rp(sc.cashOut)}</td><td class="mono"><strong>${rp(sc.physicalCash)}</strong></td><td>${esc(sc.note||'-')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Belum ada catatan tutup shift.</p>'}</div>`;
+    }
+    window.openShiftModal = (masuk = 0, keluar = 0) => {
+        openModal('Tutup Kasir Shift', `<form id="f-sh">
+            <label class="field">Nama Kasir / Petugas *<input type="text" id="sh-c" required placeholder="Nama petugas shift"></label>
+            <div class="g2" style="gap:10px;">
+                <label class="field">Kas Masuk Sistem<input type="number" id="sh-in" value="${masuk}" readonly></label>
+                <label class="field">Kas Keluar Sistem<input type="number" id="sh-out" value="${keluar}" readonly></label>
+            </div>
+            <label class="field">Uang Fisik di Laci (Rp) *<input type="number" id="sh-ph" required min="0" value="${Math.max(0, masuk - keluar)}"></label>
+            <label class="field">Catatan Shift<textarea id="sh-nt" placeholder="Selisih / serah terima shift..."></textarea></label>
+        </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-sh" class="btn btn-primary">${I.check}<span>Simpan Tutup Shift</span></button>`);
+        document.getElementById('f-sh').onsubmit = (e) => {
+            e.preventDefault();
+            S.db.shiftClosings = S.db.shiftClosings || [];
+            S.db.shiftClosings.unshift({
+                id: 'SH-' + Date.now(), branchId: S.branch()?.id || '', date: today(),
+                cashier: document.getElementById('sh-c').value.trim(),
+                cashIn: Number(document.getElementById('sh-in').value) || 0,
+                cashOut: Number(document.getElementById('sh-out').value) || 0,
+                physicalCash: Number(document.getElementById('sh-ph').value) || 0,
+                note: document.getElementById('sh-nt').value.trim()
+            });
+            S.save(); closeModal(); renderShell(); toast('Tutup kasir shift berhasil disimpan.');
+        };
+    };
+    window.openExpModal = () => {
+        openModal('Catat Pengeluaran', `<form id="f-ex"><label class="field">Nominal (Rp)<input type="number" id="ex-a" required min="1"></label><label class="field">Keterangan *<input type="text" id="ex-n" required></label></form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-ex" class="btn btn-danger">Simpan</button>`);
+        document.getElementById('f-ex').onsubmit = (e) => { e.preventDefault(); S.db.cashbook.unshift({ id:'CB-'+Date.now(), date:today(), type:'OUT', category:'Operasional', method:'Tunai', amount:Number(document.getElementById('ex-a').value)||0, note:document.getElementById('ex-n').value.trim() }); S.save(); closeModal(); renderShell(); toast('Pengeluaran dicatat.'); };
+    };
+
+    /* =========================================================================
+       TAB 6: FARMASI, STOK & KATALOG + KAMAR
+       ========================================================================= */
+    function viewStok(wrap) {
+        const sub = S.sub.stok || 'katalog', db = S.db;
+        wrap.innerHTML = `<div class="page-hd"><div><h1>Farmasi, Stok & Katalog</h1><p>Kelola harga, margin, stok batch/ED, serta daftar kamar Ranap & Pet Hotel.</p></div>
+            <button type="button" class="btn btn-primary" onclick="openCatModal()">${I.plus}<span>Tambah Item</span></button></div>
+            <div class="subtabs">
+                <button type="button" class="subtab ${sub==='katalog'?'active':''}" onclick="go('stok','katalog')">Katalog & Stok (${db.catalog.length})</button>
+                <button type="button" class="subtab ${sub==='kamar'?'active':''}" onclick="go('stok','kamar')">Kelola Kamar (${db.rooms.length})</button>
+            </div><div id="stk-body"></div>`;
+        const b = document.getElementById('stk-body');
+        if (sub === 'kamar') {
+            b.innerHTML = `<div class="card"><div class="card-hd"><h3>Kamar Rawat Inap & Pet Hotel</h3><button type="button" class="btn btn-sm btn-primary" onclick="openRoomModal()">+ Kamar</button></div>
+                ${db.rooms.length ? `<div class="g3">${db.rooms.map(r=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;"><span class="pill ${r.zoneType==='ranap'?'p-orange':'p-teal'}">${esc(r.zone)}</span><div style="margin:5px 0;"><strong>${esc(r.code)}</strong> • ${rp(r.rate)}/mlm</div></div>`).join('')}</div>` : '<div class="empty"><h4>Belum Ada Kamar</h4><button type="button" class="btn btn-primary" onclick="openRoomModal()">Tambah Kamar</button></div>'}</div>`;
+            return;
+        }
+        b.innerHTML = `<div class="card">${db.catalog.length ? `<div class="tbl-wrap"><table><thead><tr><th>Nama Item</th><th>Kategori</th><th>Harga Jual</th><th>Stok</th><th>Aksi</th></tr></thead><tbody>${db.catalog.map(c=>`<tr><td><strong>${esc(c.name)}</strong><div class="mono muted">${esc(c.code||'-')}</div></td><td><span class="pill p-neutral">${esc(c.category)}</span></td><td class="mono"><strong>${rp(c.price)}</strong></td><td>${c.trackStock?`<span class="pill ${c.stock<=c.minStock?'p-danger':'p-lime'}">${c.stock} ${esc(c.unit||'')}</span>`:'Jasa'}</td><td><button type="button" class="btn btn-xs" onclick="openCatModal('${c.id}')">${I.edit}</button></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty"><div class="empty-ico">${I.box}</div><h4>Belum Ada Katalog</h4><p>Tambahkan obat, jasa medis, grooming, pakan, atau paket lainnya agar bisa dipilih sekaligus di Kasir.</p><button type="button" class="btn btn-primary" onclick="openCatModal()">Tambah Item Pertama</button></div>`}</div>`;
+    }
+    window.openCatModal = (editId = '') => {
+        const c = editId ? S.db.catalog.find(x => x.id === editId) : null;
+        const cats = ['Jasa Medis','Obat & Alkes','Lab & Bedah','Rawat Inap','Pet Hotel','Grooming','Petshop & Pakan','Transport'];
+        openModal(c?'Edit Item':'Tambah Item Katalog', `<form id="f-cat">
+            <div class="g2" style="gap:10px;"><label class="field">Nama *<input type="text" id="ct-n" required value="${esc(c?.name||'')}"></label><label class="field">Kategori<select id="ct-c">${cats.map(x=>`<option ${c?.category===x?'selected':''}>${x}</option>`).join('')}</select></label></div>
+            <div class="g3" style="gap:10px;"><label class="field">Kode<input type="text" id="ct-cd" value="${esc(c?.code||'')}"></label><label class="field">HPP (Modal)<input type="number" id="ct-cs" value="${c?.cost||0}" min="0"></label><label class="field">Harga Jual *<input type="number" id="ct-p" required value="${c?.price||''}" min="0"></label></div>
+            <label class="chk"><input type="checkbox" id="ct-tr" ${c?.trackStock?'checked':''}> Lacak stok barang</label>
+            <div class="g3" style="gap:10px;"><label class="field">Stok<input type="number" id="ct-st" value="${c?.stock||0}" min="0"></label><label class="field">Min Stok<input type="number" id="ct-ms" value="${c?.minStock||5}" min="0"></label><label class="field">Satuan<input type="text" id="ct-un" value="${esc(c?.unit||'pcs')}"></label></div>
+        </form>`, `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-cat" class="btn btn-primary">Simpan</button>`, true);
+        document.getElementById('f-cat').onsubmit = (e) => {
+            e.preventDefault(); const data = { name:document.getElementById('ct-n').value.trim(), category:document.getElementById('ct-c').value, code:document.getElementById('ct-cd').value.trim().toUpperCase(), cost:Number(document.getElementById('ct-cs').value)||0, price:Number(document.getElementById('ct-p').value)||0, trackStock:document.getElementById('ct-tr').checked, stock:Number(document.getElementById('ct-st').value)||0, minStock:Number(document.getElementById('ct-ms').value)||5, unit:document.getElementById('ct-un').value.trim()||'pcs' };
+            if (c) Object.assign(c, data); else S.db.catalog.unshift({ id:'CAT-'+Date.now(), ...data });
+            S.save(); closeModal(); renderShell(); toast('Item katalog disimpan.');
+        };
+    };
+    window.openRoomModal = () => {
+        openModal('Tambah Kamar / Kandang', `<form id="f-rm"><div class="g2" style="gap:10px;"><label class="field">Tipe<select id="rm-t"><option value="ranap">Rawat Inap Medis</option><option value="hotel">Pet Hotel (Sehat)</option></select></label><label class="field">Zona/Kelas<input type="text" id="rm-z" required placeholder="ICU / Deluxe"></label></div>
+            <div class="g2" style="gap:10px;"><label class="field">Kode Kamar *<input type="text" id="rm-c" required placeholder="KDG-01"></label><label class="field">Tarif/Malam<input type="number" id="rm-r" value="85000" min="0"></label></div></form>`,
+            `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-rm" class="btn btn-primary">Simpan</button>`);
+        document.getElementById('f-rm').onsubmit = (e) => {
+            e.preventDefault(); S.db.rooms.push({ id:'RM-'+Date.now(), zoneType:document.getElementById('rm-t').value, zone:document.getElementById('rm-z').value.trim(), code:document.getElementById('rm-c').value.trim(), rate:Number(document.getElementById('rm-r').value)||0, status:'Tersedia' });
+            S.save(); closeModal(); renderShell(); toast('Kamar ditambahkan.');
+        };
+    };
+
+    /* =========================================================================
+       TAB 7: MANAJEMEN, BRANDING, PRESET DISKON, STAF & CLOUD
+       ========================================================================= */
+    function viewManajemen(wrap) {
+        const sub = S.sub.manajemen || 'branding';
+        wrap.innerHTML = `<div class="page-hd"><div><h1>Manajemen, Branding & Cloud</h1><p>Atur logo Samasta Vet, cabang, preset diskon/promo cepat, staf, dan backup data.</p></div></div>
+            <div class="subtabs">
+                <button type="button" class="subtab ${sub==='branding'?'active':''}" onclick="go('manajemen','branding')">Branding & Logo</button>
+                <button type="button" class="subtab ${sub==='promo'?'active':''}" onclick="go('manajemen','promo')">Preset Diskon (${S.db.promoPresets.length})</button>
+                <button type="button" class="subtab ${sub==='cabang'?'active':''}" onclick="go('manajemen','cabang')">Cabang (${S.db.branches.length})</button>
+                <button type="button" class="subtab ${sub==='staf'?'active':''}" onclick="go('manajemen','staf')">Staf & Absensi</button>
+                <button type="button" class="subtab ${sub==='data'?'active':''}" onclick="go('manajemen','data')">Backup & Cloud</button>
+            </div><div id="mn-body"></div>`;
+        const b = document.getElementById('mn-body');
+        if (sub === 'branding') renderBranding(b);
+        else if (sub === 'promo') renderPromo(b);
+        else if (sub === 'cabang') renderCabang(b);
+        else if (sub === 'staf') renderStaf(b);
+        else renderData(b);
+    }
+
+    function renderBranding(el) {
+        const cl = S.db.clinic;
+        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Branding & Logo Resmi Samasta Vet</h3></div>
+            <div style="text-align:center;padding:14px;background:var(--surface-2);border-radius:14px;margin-bottom:14px;">${cl.logo?`<img src="${cl.logo}" style="max-height:90px;">`:samastaLogoSvg(false)}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+                <label class="btn btn-primary" style="cursor:pointer;">Upload Logo Kustom<input type="file" accept="image/*" style="display:none;" onchange="uploadLogo(event)"></label>
+                ${cl.logo?`<button type="button" class="btn btn-soft" onclick="S.db.clinic.logo='';S.save();renderShell();toast('Kembali ke logo vektor Samasta Vet bawaan.');">Gunakan Logo Samasta Vet Bawaan</button>`:''}
+            </div>
+            <form id="f-brnd"><div class="g2" style="gap:10px;"><label class="field">Nama Klinik<input type="text" id="bn-n" value="${esc(cl.name)}"></label><label class="field">Slogan<input type="text" id="bn-t" value="${esc(cl.tagline)}"></label></div>
+                <label class="field">Catatan Footer Struk<input type="text" id="bn-f" value="${esc(cl.footer)}"></label>
+                <button type="submit" class="btn btn-primary">${I.check}<span>Simpan Branding</span></button></form></div>`;
+        document.getElementById('f-brnd').onsubmit = (e) => { e.preventDefault(); Object.assign(cl, { name:document.getElementById('bn-n').value.trim(), tagline:document.getElementById('bn-t').value.trim(), footer:document.getElementById('bn-f').value.trim() }); S.save(); renderShell(); toast('Branding tersimpan.'); };
+    }
+    window.uploadLogo = (e) => { const f = e.target.files?.[0]; if (f) compressPhoto(f, 300, 0.85, 'image/png', b64 => { S.db.clinic.logo = b64; S.save(); renderShell(); toast('Logo kustom dipasang.'); }); };
+
+    function renderPromo(el) {
+        const list = S.db.promoPresets;
+        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Preset Diskon / Promo Cepat (${list.length})</h3><button type="button" class="btn btn-orange" onclick="openPromoModal()">${I.plus}<span>Tambah Preset Promo</span></button></div>
+            <p class="muted" style="margin-bottom:12px;">Semua promo aktif akan otomatis muncul sebagai tombol 1-klik di <strong>Kasir & Diskon (POS)</strong>.</p>
+            ${list.length ? `<div class="g3">${list.map(p=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--orange-soft);"><div style="display:flex;justify-content:space-between;align-items:center;"><strong>${esc(p.name)}</strong><button type="button" class="btn btn-xs btn-danger" onclick="S.db.promoPresets=S.db.promoPresets.filter(x=>x.id!=='${p.id}');S.save();renderShell()">×</button></div>
+                <div style="font-size:18px;font-weight:800;color:var(--orange-dark);margin:4px 0;">${p.type==='pct'?`${p.value}%`:rp(p.value)}</div><div class="muted">${esc(p.note||'-')}</div></div>`).join('')}</div>` : `<div class="empty"><div class="empty-ico">${I.tag}</div><h4>Belum Ada Preset Promo</h4><p>Buat promo seperti "Member 10%", "Vaksin Bundle Rp 50rb", atau "Promo Opening" agar kasir tinggal 1 klik.</p><button type="button" class="btn btn-orange" onclick="openPromoModal()">Buat Promo Pertama</button></div>`}</div>`;
+    }
+    window.openPromoModal = () => {
+        openModal('Tambah Preset Diskon / Promo', `<form id="f-pr">
+            <label class="field">Nama Promo *<input type="text" id="pr-n" required placeholder="Contoh: Member Samasta"></label>
+            <div class="g2" style="gap:10px;"><label class="field">Tipe<select id="pr-t"><option value="pct">Persen (%)</option><option value="rp">Nominal (Rp)</option></select></label><label class="field">Nilai *<input type="number" id="pr-v" required min="1" placeholder="10"></label></div>
+            <label class="field">Keterangan (Opsional)<input type="text" id="pr-nt"></label></form>`,
+            `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-pr" class="btn btn-orange">Simpan Promo</button>`);
+        document.getElementById('f-pr').onsubmit = (e) => {
+            e.preventDefault(); S.db.promoPresets.push({ id:'PR-'+Date.now(), name:document.getElementById('pr-n').value.trim(), type:document.getElementById('pr-t').value, value:Number(document.getElementById('pr-v').value)||0, note:document.getElementById('pr-nt').value.trim(), active:true });
+            S.save(); closeModal(); renderShell(); toast('Preset promo ditambahkan.');
+        };
+    };
+
+    function renderCabang(el) {
+        const brs = S.db.branches;
+        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Lokasi Multi-Cabang (${brs.length})</h3><button type="button" class="btn btn-primary" onclick="openBranchModal()">${I.plus}<span>Tambah Cabang</span></button></div>
+            ${brs.length ? `<div class="g2">${brs.map(b=>`<div style="border:1px solid var(--border);border-radius:12px;padding:12px;"><strong>${esc(b.name)}</strong><div class="muted">${esc(b.address)} • ${esc(b.phone)}</div></div>`).join('')}</div>` : `<div class="empty"><h4>Belum Ada Cabang</h4><button type="button" class="btn btn-primary" onclick="openBranchModal()">Tambah Cabang</button></div>`}</div>`;
+    }
+    window.openBranchModal = () => {
+        openModal('Tambah Cabang', `<form id="f-br"><label class="field">Nama Cabang *<input type="text" id="br-n" required placeholder="Samasta Vet Surabaya"></label><label class="field">Alamat *<input type="text" id="br-a" required></label><label class="field">Telepon / WA *<input type="tel" id="br-p" required></label></form>`,
+            `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-br" class="btn btn-primary">Simpan</button>`);
+        document.getElementById('f-br').onsubmit = (e) => {
+            e.preventDefault(); const nb = { id:'BR-'+Date.now(), name:document.getElementById('br-n').value.trim(), address:document.getElementById('br-a').value.trim(), phone:document.getElementById('br-p').value.trim() };
+            S.db.branches.push(nb); if (!S.db.activeBranchId) S.db.activeBranchId = nb.id; S.save(); closeModal(); renderShell(); toast('Cabang disimpan.');
+        };
+    };
+
+    function renderStaf(el) {
+        const db = S.db;
+        el.innerHTML = `<div class="card"><div class="card-hd"><h3>Data Staf & Absensi (${db.staff.length})</h3><button type="button" class="btn btn-sm btn-primary" onclick="openStaffModal()">+ Staf</button></div>
+            ${db.staff.length ? db.staff.map(s=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;margin-bottom:6px;"><div><strong>${esc(s.name)}</strong> <span class="pill p-teal">${esc(s.role)}</span></div><button type="button" class="btn btn-sm btn-lime" onclick="toast('${esc(s.name)} absen tercatat ${nowTime()}')">Absen 1-Tap</button></div>`).join('') : '<div class="empty"><h4>Belum Ada Staf</h4><button type="button" class="btn btn-primary" onclick="openStaffModal()">Tambah Staf</button></div>'}</div>`;
+    }
+    window.openStaffModal = () => {
+        openModal('Tambah Staf', `<form id="f-st"><label class="field">Nama *<input type="text" id="st-n" required></label><label class="field">Jabatan<select id="st-r"><option>Dokter Hewan</option><option>Paramedis</option><option>Groomer</option><option>Kasir</option><option>Owner</option></select></label></form>`,
+            `<button type="button" class="btn" onclick="closeModal()">Batal</button><button type="submit" form="f-st" class="btn btn-primary">Simpan</button>`);
+        document.getElementById('f-st').onsubmit = (e) => { e.preventDefault(); S.db.staff.push({ id:'ST-'+Date.now(), name:document.getElementById('st-n').value.trim(), role:document.getElementById('st-r').value }); S.save(); closeModal(); renderShell(); toast('Staf ditambahkan.'); };
+    };
+
+    function renderData(el) {
+        const badgeCls = S.sbStatus === 'live' ? 'p-lime' : S.sbStatus === 'error' ? 'p-danger' : 'p-neutral';
+        const badgeTxt = S.sbStatus === 'live' ? 'Cloud Live' : S.sbStatus === 'error' ? 'Cloud Error' : S.sbStatus === 'connecting' ? 'Menghubungkan...' : 'Mode Lokal';
+        el.innerHTML = `<div class="g2"><div class="card"><div class="card-hd"><h3>Backup & Restore JSON</h3></div>
+            <p class="muted" style="margin-bottom:10px;">Simpan cadangan lokal atau pulihkan seluruh data 13 modul dari file JSON.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" onclick="exportBackup()">Unduh Backup JSON</button>
+            <label class="btn" style="cursor:pointer;">Pulihkan JSON<input type="file" accept=".json" style="display:none;" onchange="importBackup(event)"></label>
+            <button type="button" class="btn btn-danger" onclick="resetAllData()">Reset Data Bersih</button></div></div>
+            <div class="card"><div class="card-hd"><h3>Konektor Supabase Cloud</h3><span class="pill ${badgeCls}">${badgeTxt}</span></div>
+            <label class="field">Project URL<input type="url" id="sb-u" value="${esc(SUPABASE_CONFIG.url)}" placeholder="https://xxxx.supabase.co"></label>
+            <label class="field">Anon Key<input type="password" id="sb-k" value="${esc(SUPABASE_CONFIG.anonKey)}" placeholder="eyJhbGciOi..."></label>
+            ${S.sbLastError ? `<div style="background:var(--danger-soft);color:var(--danger);padding:8px 11px;border-radius:9px;font-size:12px;font-weight:600;margin-bottom:10px;">${esc(S.sbLastError)}</div>` : ''}
+            <div style="display:flex;gap:7px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" onclick="testSupabaseConnection()">Simpan & Hubungkan</button>
+                <button type="button" class="btn btn-soft" onclick="pullFromSupabase(true)">Tarik Data Cloud (Pull)</button>
+                <button type="button" class="btn btn-orange" onclick="pushAllToSupabase()">Kirim Lokal ke Cloud (Push)</button>
+                <button type="button" class="btn btn-sm" onclick="testSupabaseConnection()">Tes Koneksi</button>
+            </div>
+            <p class="muted" style="margin-top:8px;">Bucket Storage: <span class="mono">clinic-media</span> • Realtime Channel: <span class="mono">satuaria-live</span> • Otomatis fallback ke Mode Lokal jika offline.</p>
+            </div></div>`;
+    }
+    window.exportBackup = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S.db,null,2)],{type:'application/json'})); a.download = `samasta-vet-backup-${today()}.json`; a.click(); toast('Backup JSON diunduh.'); };
+    window.importBackup = (e) => { const f = e.target.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = ev => { try { S.db = Object.assign(blankState(), JSON.parse(ev.target.result)); S.save(); renderShell(); toast('Data dipulihkan.'); } catch { toast('File JSON tidak valid.', 'danger'); } }; r.readAsText(f); };
+    window.resetAllData = async () => { if (!(await askConfirm('Reset Data Bersih', 'Kosongkan seluruh data lokal aplikasi?', 'Ya, Kosongkan', true))) return; localStorage.removeItem(DB_KEY); S.db = blankState(); renderShell(); toast('Aplikasi telah direset bersih.'); };
+
+    /* =========================================================================
+       EXPOSE STATE & HELPERS TO WINDOW (FIX INLINE ONCLICK SCOPE ERRORS)
+       ========================================================================= */
+    window.S = S;
+    window.renderShell = renderShell;
+    window.toast = toast;
+    window.nowTime = nowTime;
+    window.today = today;
+    window.rp = rp;
+    window.esc = esc;
+    window.renderSoapItems = renderSoapItems;
+    window.renderBatchList = renderBatchList;
+    window.renderPosBuilderBody = renderPosBuilderBody;
+    window.initSupabase = initSupabase;
+    window.pullFromSupabase = pullFromSupabase;
+    window.pushAllToSupabase = pushAllToSupabase;
+    window.testSupabaseConnection = testSupabaseConnection;
+    window.uploadToStorage = uploadToStorage;
+
+    /* =========================================================================
+       LIVE CLOCK & SAFE BOOT (ANTI-BLANK ERROR BOUNDARY)
+       ========================================================================= */
+    try {
+        const arrKeys = ['branches','promoPresets','rooms','staff','attendances','owners','pets','queue','soaps','labs','surgeries','inpatients','hotels','groomings','transports','invoices','deposits','cashbook','shiftClosings','catalog','stockLogs','auditLogs'];
+        arrKeys.forEach(k => { if (!Array.isArray(S.db[k])) S.db[k] = []; });
+        if (!S.db.clinic || typeof S.db.clinic !== 'object') S.db.clinic = blankState().clinic;
+
+        setInterval(() => { const el = document.getElementById('live-clock'); if (el) el.textContent = `${today()} ${nowTime()}`; }, 15000);
+        applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+        renderShell();
+        setTimeout(() => { initSupabase(false); }, 350);
+    } catch (err) {
+        console.error('Satuaria boot error:', err);
+        const ws = document.getElementById('workspace');
+        if (ws) {
+            ws.innerHTML = `<div class="card" style="max-width:560px;margin:40px auto;border-color:var(--danger);">
+                <h3 style="color:var(--danger);margin-bottom:8px;">Diagnostik Inisialisasi Satuaria</h3>
+                <p class="muted" style="margin-bottom:10px;">Terjadi kendala saat memuat aplikasi: <strong>${esc(err?.message || err)}</strong></p>
+                <button type="button" class="btn btn-primary" onclick="location.reload()">Muat Ulang</button>
+            </div>`;
+        }
+    }
+    try {
+        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+        }
+    } catch {}
+})();
+</script>
+</body>
+</html>
