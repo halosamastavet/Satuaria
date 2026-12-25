@@ -637,7 +637,73 @@
 
     const DB_KEY = 'satuaria_samasta_v2';
     const THEME_KEY = 'satuaria_samasta_theme';
+    const SUPABASE_URL = 'https://PROJECT-ANDA.supabase.co';
+const SUPABASE_ANON_KEY = 'ANON-KEY-ANDA';
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+// 1. Muat data awal dari Supabase saat aplikasi dibuka
+async function loadCloudData() {
+  const [branches, owners, pets, catalog, promos, visits, invoices] = await Promise.all([
+    db.from('branches').select('*').order('created_at'),
+    db.from('owners').select('*').order('created_at', { ascending: false }),
+    db.from('pets').select('*').order('created_at', { ascending: false }),
+    db.from('catalog_items').select('*').order('name'),
+    db.from('promo_presets').select('*').eq('is_active', true),
+    db.from('visits').select('*').order('created_at', { ascending: false }),
+    db.from('invoices').select('*, invoice_items(*)').order('created_at', { ascending: false })
+  ]);
+  // Periksa error jika ada, lalu masukkan hasilnya ke state aplikasi & panggil render()
+  const err = [branches, owners, pets, catalog, promos, visits, invoices].find(r => r.error)?.error;
+  if (err) {
+    showToast('Gagal memuat cloud: ' + err.message, 'error');
+    return;
+  }
+  state.branches = branches.data;
+  state.owners = owners.data;
+  state.pets = pets.data;
+  state.catalog = catalog.data;
+  state.promos = promos.data;
+  state.visits = visits.data;
+  state.invoices = invoices.data;
+  renderAll();
+}
+
+// 2. Upload foto pasien / logo terkompresi ke Supabase Storage
+async function uploadClinicFile(blob, folder = 'pets') {
+  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  const { error } = await db.storage.from('clinic-media').upload(fileName, blob, {
+    contentType: 'image/jpeg', upsert: false
+  });
+  if (error) throw error;
+  const { data } = db.storage.from('clinic-media').getPublicUrl(fileName);
+  return data.publicUrl;
+}
+
+// 3. Simpan invoice multi-item + diskon
+async function saveInvoiceToCloud(invData, itemsArray) {
+  const { data: inv, error: invErr } = await db.from('invoices').insert(invData).select().single();
+  if (invErr) throw invErr;
+
+  const rows = itemsArray.map(it => ({ ...it, invoice_id: inv.id }));
+  const { error: itemErr } = await db.from('invoice_items').insert(rows);
+  if (itemErr) throw itemErr;
+  return inv;
+}
+
+// 4. Sinkronisasi Real-Time otomatis di semua perangkat (PC, Android, iOS)
+function startRealtimeSync() {
+  db.channel('satuaria-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'visits' }, () => loadCloudData())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stays' }, () => loadCloudData())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => loadCloudData())
+    .subscribe();
+}
+
+// Jalankan saat halaman siap
+document.addEventListener('DOMContentLoaded', () => {
+  loadCloudData();
+  startRealtimeSync();
+});
     /* =========================================================================
        BUILT-IN SAMASTA VET OFFICIAL VECTOR LOGO (4 OVERLAPPING CIRCLES + ANIMALS)
        ========================================================================= */
